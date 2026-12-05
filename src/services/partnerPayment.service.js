@@ -214,10 +214,9 @@ const confirmFromPaystack = async (txn, source) => {
   if (!payment) return null; // not a partner payment
 
   if (txn.status !== 'success') {
-    if (payment.status === 'pending' && ['failed', 'abandoned'].includes(txn.status)) {
-      payment.status = txn.status;
-      await payment.save();
-    }
+    // Paystack reports an open, unpaid checkout as "abandoned", and a declined
+    // card can be retried on the same checkout, so neither is final yet. The
+    // payment stays pending; the reconciler closes it once the window passes.
     return payment;
   }
   const expectedKobo = Math.round(payment.amount * 100);
@@ -264,12 +263,16 @@ const handleWebhook = async (rawBody, signature, event) => {
  * Payment status for the confirmation page. If the webhook hasn't arrived yet,
  * asks Paystack directly (server-to-server) instead of trusting the browser.
  */
+const PENDING_WINDOW_HOURS = 48;
+
 const getStatus = async (partnerId, reference) => {
   let payment = await PartnerPayment.findOne({ reference: String(reference), partnerId: String(partnerId) });
   if (!payment) throw new ApiError(httpStatus.NOT_FOUND, 'Payment not found');
-  if (payment.status === 'pending' && moment().diff(payment.createdAt, 'hours') < 48) {
+  let providerStatus = null;
+  if (payment.status === 'pending' && moment().diff(payment.createdAt, 'hours') < PENDING_WINDOW_HOURS) {
     try {
       const txn = await common.paystack.verify(payment.reference);
+      providerStatus = txn && txn.status;
       payment = (await confirmFromPaystack(txn, 'verify')) || payment;
     } catch (error) {
       logger.warn(`[partner-payment] verify ${payment.reference} failed: ${error.message}`);
@@ -279,6 +282,9 @@ const getStatus = async (partnerId, reference) => {
   return {
     reference: payment.reference,
     status: payment.status,
+    // What Paystack says right now (e.g. "abandoned" when the checkout was closed
+    // without paying). Lets the confirmation page offer "try again" sooner.
+    providerStatus,
     purpose: payment.purpose,
     amount: payment.amount,
     quantity: payment.quantity,
@@ -291,4 +297,36 @@ const getStatus = async (partnerId, reference) => {
 const listPayments = (partnerId) =>
   PartnerPayment.find({ partnerId: String(partnerId), status: { $ne: 'pending' } }).sort({ createdAt: -1 }).limit(100);
 
-module.exports = { quote, initialize, confirmFromPaystack, handleWebhook, getStatus, listPayments };
+/**
+ * Confirms partner payments without relying on a webhook (the Paystack account's
+ * single webhook URL belongs to another service). Asks Paystack about every
+ * pending payment from the last 48 hours; older ones are closed as abandoned.
+ * Runs every few minutes from partnerCron. Safe to run concurrently with the
+ * confirmation page, because fulfilment is claimed atomically.
+ * @returns {Promise<{checked:number, confirmed:number, expired:number}>}
+ */
+const reconcilePending = async (now = new Date()) => {
+  const cutoff = moment(now).subtract(PENDING_WINDOW_HOURS, 'hours').toDate();
+  const settleAfter = moment(now).subtract(1, 'minute').toDate(); // give checkout a moment
+  const expired = await PartnerPayment.updateMany(
+    { status: 'pending', createdAt: { $lt: cutoff } },
+    { $set: { status: 'abandoned' } }
+  );
+  const pending = await PartnerPayment.find({ status: 'pending', createdAt: { $gte: cutoff, $lte: settleAfter } }).limit(200);
+  let confirmed = 0;
+  // eslint-disable-next-line no-restricted-syntax
+  for (const payment of pending) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const txn = await common.paystack.verify(payment.reference);
+      // eslint-disable-next-line no-await-in-loop
+      const result = await confirmFromPaystack(txn, 'reconcile');
+      if (result && result.status === 'success') confirmed += 1;
+    } catch (error) {
+      logger.warn(`[partner-payment] reconcile ${payment.reference} failed: ${error.message}`);
+    }
+  }
+  return { checked: pending.length, confirmed, expired: expired.nModified || expired.modifiedCount || 0 };
+};
+
+module.exports = { quote, initialize, confirmFromPaystack, handleWebhook, getStatus, listPayments, reconcilePending };

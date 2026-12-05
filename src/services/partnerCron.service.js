@@ -115,9 +115,29 @@ const runDaily = async () => {
 };
 
 let task = null;
-const start = () => {
-  if (task) return;
-  task = cron.schedule('0 8 * * *', () => runDaily().catch((e) => logger.error(`[partner-cron] ${e.message}`)), { timezone: 'Africa/Lagos' });
+let paymentTask = null;
+let reconciling = false;
+
+/** Every 3 minutes: confirm pending Paystack payments (no webhook needed). */
+const runPaymentReconcile = async () => {
+  if (reconciling) return; // previous run still going
+  reconciling = true;
+  try {
+    // required lazily to avoid a require cycle
+    // eslint-disable-next-line global-require
+    const result = await require('./partnerPayment.service').reconcilePending();
+    if (result.confirmed || result.expired) logger.info(`[partner-cron] payments: ${result.confirmed} confirmed, ${result.expired} closed as abandoned`);
+  } catch (error) {
+    logger.error(`[partner-cron] payment reconcile failed: ${error.message}`);
+  } finally {
+    reconciling = false;
+  }
 };
 
-module.exports = { start, runDaily, runExpiryAlerts, runDocumentReminders, dueAlert };
+const start = () => {
+  if (task || paymentTask) return;
+  task = cron.schedule('0 8 * * *', () => runDaily().catch((e) => logger.error(`[partner-cron] ${e.message}`)), { timezone: 'Africa/Lagos' });
+  paymentTask = cron.schedule('*/3 * * * *', runPaymentReconcile);
+};
+
+module.exports = { start, runDaily, runExpiryAlerts, runDocumentReminders, runPaymentReconcile, dueAlert };

@@ -331,3 +331,49 @@ describe('licence', () => {
     expect(err && err.statusCode).toBe(403); // read-only while locked
   });
 });
+
+describe('confirming payments without a webhook', () => {
+  test('the reconciler confirms a payment Paystack reports as paid, once', async () => {
+    const { partnerId } = await registerPartner();
+    const { reference } = await paymentService.initialize(partnerId, { purpose: 'registration', assetType: 'motorcycle', quantity: 2 });
+    const payment = await PartnerPayment.findOne({ reference });
+    await PartnerPayment.collection.updateOne({ _id: payment._id }, { $set: { createdAt: new Date(Date.now() - 5 * 60000) } });
+    common.paystack.verify.mockResolvedValue(paystackSuccess(payment));
+
+    const first = await paymentService.reconcilePending();
+    expect(first.confirmed).toBe(1);
+    expect((await DSO.findOne({ userId: partnerId })).registrationStatus).toBe('paid');
+
+    await paymentService.reconcilePending(); // nothing left to do
+    expect(await AssetSlot.countDocuments({ partnerId })).toBe(1);
+  });
+
+  test('a closed-but-unpaid checkout stays pending, so paying later still works', async () => {
+    const { partnerId } = await registerPartner();
+    const { reference } = await paymentService.initialize(partnerId, { purpose: 'registration', assetType: 'motorcycle', quantity: 1 });
+    const payment = await PartnerPayment.findOne({ reference });
+    await PartnerPayment.collection.updateOne({ _id: payment._id }, { $set: { createdAt: new Date(Date.now() - 5 * 60000) } });
+
+    common.paystack.verify.mockResolvedValue({ reference, status: 'abandoned', amount: 2000000, currency: 'NGN' });
+    const status = await paymentService.getStatus(partnerId, reference);
+    expect(status.status).toBe('pending');
+    expect(status.providerStatus).toBe('abandoned');
+    await paymentService.reconcilePending();
+    expect((await PartnerPayment.findOne({ reference })).status).toBe('pending');
+
+    // the partner comes back and pays on the same checkout
+    common.paystack.verify.mockResolvedValue(paystackSuccess(payment));
+    await paymentService.reconcilePending();
+    expect((await PartnerPayment.findOne({ reference })).status).toBe('success');
+  });
+
+  test('payments still unpaid after 48 hours are closed as abandoned', async () => {
+    const { partnerId } = await registerPartner();
+    const { reference } = await paymentService.initialize(partnerId, { purpose: 'registration', assetType: 'motorcycle', quantity: 1 });
+    await PartnerPayment.collection.updateOne({ reference }, { $set: { createdAt: new Date(Date.now() - 49 * 3600000) } });
+    const result = await paymentService.reconcilePending();
+    expect(result.expired).toBe(1);
+    expect((await PartnerPayment.findOne({ reference })).status).toBe('abandoned');
+    expect(common.paystack.verify).not.toHaveBeenCalled();
+  });
+});
