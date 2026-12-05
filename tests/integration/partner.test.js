@@ -377,3 +377,31 @@ describe('confirming payments without a webhook', () => {
     expect(common.paystack.verify).not.toHaveBeenCalled();
   });
 });
+
+describe('website sign-up flow (email proof, then details with a password)', () => {
+  test('the email token from step 2 creates the account with a usable password', async () => {
+    const { emailToken } = await partnerService.verifyEmailForRegistration('flow@example.com', '123456');
+    const res = await partnerService.register({
+      firstName: 'Ada', lastName: 'Obi', gender: 'female', businessName: 'Ada Swift', businessAddress: '3 Allen Ave, Ikeja',
+      areaOfOperation: 'mainland', email: 'FLOW@example.com', whatsappPhone: '08035550000', callPhone: '08035550000',
+      password: 'password1', emailToken,
+    });
+    expect(res.registrationStatus).toBe('details_entered');
+    const login = await partnerService.login('flow@example.com', 'password1');
+    expect(login.partnerId).toBe(res.partnerId);
+  });
+
+  test('an email token for a different address is refused', async () => {
+    const { emailToken } = await partnerService.verifyEmailForRegistration('someone@example.com', '123456');
+    await expect(partnerService.register({
+      firstName: 'X', lastName: 'Y', gender: 'male', businessName: 'Z', businessAddress: 'A', areaOfOperation: 'island',
+      email: 'other@example.com', whatsappPhone: '08035550001', callPhone: '08035550001', emailToken,
+    })).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  test('registration payments return to step 5 of the website flow', async () => {
+    const { partnerId } = await registerPartner();
+    await paymentService.initialize(partnerId, { purpose: 'registration', assetType: 'motorcycle', quantity: 1 });
+    expect(common.paystack.initialize.mock.calls[0][0].callbackUrl).toMatch(/\/dso-step4-registration$/);
+  });
+});

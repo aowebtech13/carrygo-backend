@@ -23,6 +23,7 @@ router.get('/prices', checkKey, c.getPrices);
 router.get('/licences/:token/verify', checkKey, validate(v.verifyLicence), c.verifyLicence);
 
 // registration & sign-in
+router.post('/email/verify', checkKey, validate(v.verifyEmail), c.verifyEmail);
 router.post('/register', checkKey, validate(v.register), c.register);
 router.post('/auth/login', checkKey, validate(v.login), c.login);
 router.post('/auth/link', checkKey, validate(v.loginLink), c.requestLoginLink);

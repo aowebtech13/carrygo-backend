@@ -20,6 +20,7 @@ const getPrices = catchAsync(async (req, res) => {
 const verifyLicence = catchAsync(async (req, res) => respond(res, 'Licence checked', await licenceService.verifyLicence(req.params.token)));
 
 // ---------------------------------------------------------------- auth
+const verifyEmail = catchAsync(async (req, res) => respond(res, 'Email confirmed', await partnerService.verifyEmailForRegistration(req.body.email, req.body.otp)));
 const register = catchAsync(async (req, res) => respond(res, 'Details saved', await partnerService.register(req.body), httpStatus.CREATED));
 const login = catchAsync(async (req, res) => respond(res, 'Signed in', await partnerService.login(req.body.email, req.body.password)));
 const requestLoginLink = catchAsync(async (req, res) => {
@@ -86,7 +87,7 @@ const downloadLicence = catchAsync(async (req, res) => {
 
 module.exports = {
   getPrices, verifyLicence,
-  register, login, requestLoginLink, consumeLoginLink, setPassword,
+  verifyEmail, register, login, requestLoginLink, consumeLoginLink, setPassword,
   getDashboard, getMe, updateProfile, uploadPhoto, uploadCac, getActivity,
   quotePayment, initializePayment, getPaymentStatus, listPayments, paystackWebhook,
   listAssets, getAsset, createAsset, updateAsset, uploadAssetDocument, setAssetActive, requestAssetRemoval, assignRider,

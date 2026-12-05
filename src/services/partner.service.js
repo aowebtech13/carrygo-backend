@@ -6,7 +6,9 @@
 const ID = require('nodejs-unique-numeric-id-generator');
 const httpStatus = require('http-status');
 const moment = require('moment');
+const jwt = require('jsonwebtoken');
 const ApiError = require('../utils/ApiError');
+const config = require('../config/config');
 const { tokenTypes } = require('../config/tokens');
 const {
   User, DSO, Rider, Token, PartnerAsset, PartnerPayment, AssetSlot, ApprovalRequest, PartnerInvite, PartnerAuditLog,
@@ -22,17 +24,46 @@ const normaliseEmail = (email) => String(email || '').trim().toLowerCase();
 
 // ------------------------------------------------------------------ registration
 
+const EMAIL_TOKEN_MINUTES = 30;
+const EMAIL_TOKEN_TYPE = 'partnerEmail';
+
 /**
- * Step 1 of registration: personal and business details, proven by an email OTP
- * (sent with POST /v1/web/auth/otp/email/send). Also lets an existing DSO
- * (from the old e-form) or a partner who didn't finish paying pick up where
- * they left off — the OTP proves they own the email.
+ * Registration step "2/5": checks the email OTP (sent with
+ * POST /v1/web/auth/otp/email/send) and returns a short-lived signed token that
+ * proves the email on the next step, where the account is created.
+ */
+const verifyEmailForRegistration = async (email, otp) => {
+  const normalised = normaliseEmail(email);
+  // required lazily: otp.service sets up SMS clients that need production env vars
+  // eslint-disable-next-line global-require
+  await require('./otp.service').verifyOtp(normalised, String(otp));
+  const emailToken = jwt.sign({ sub: normalised, type: EMAIL_TOKEN_TYPE }, config.jwt.secret, { expiresIn: `${EMAIL_TOKEN_MINUTES}m` });
+  return { emailToken, expiresInMinutes: EMAIL_TOKEN_MINUTES };
+};
+
+const assertEmailProof = async (email, body) => {
+  if (body.emailToken) {
+    try {
+      const payload = jwt.verify(body.emailToken, config.jwt.secret);
+      if (payload.type === EMAIL_TOKEN_TYPE && payload.sub === email) return;
+    } catch (e) {
+      // fall through
+    }
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'Your email confirmation has expired. Go back and confirm your email again.');
+  }
+  // eslint-disable-next-line global-require
+  await require('./otp.service').verifyOtp(email, String(body.otp));
+};
+
+/**
+ * Registration step "3/5": personal and business details (and a password),
+ * proven by the email token from the previous step (or an OTP directly). Also
+ * lets an existing DSO or a partner who didn't finish paying pick up where they
+ * left off — the email proof shows they own the address.
  */
 const register = async (body) => {
   const email = normaliseEmail(body.email);
-  // required lazily: otp.service sets up SMS clients that need production env vars
-  // eslint-disable-next-line global-require
-  await require('./otp.service').verifyOtp(email, String(body.otp));
+  await assertEmailProof(email, body);
 
   const profile = {
     firstName: body.firstName,
@@ -71,8 +102,9 @@ const register = async (body) => {
     });
   } else {
     Object.assign(user, profile, { isEmailVerified: true });
-    await user.save();
   }
+  if (body.password) user.password = body.password; // hashed by the User model
+  await user.save();
 
   let dso = await DSO.findOne({ userId: user.id });
   if (!dso) dso = new DSO({ userId: user.id });
@@ -365,6 +397,7 @@ const getActivity = (partnerId, { page = 1, limit = 30 } = {}) =>
 const getPayments = (partnerId) => PartnerPayment.find({ partnerId: String(partnerId), status: 'success' }).sort({ paidAt: -1 });
 
 module.exports = {
+  verifyEmailForRegistration,
   register,
   login,
   createLoginLink,

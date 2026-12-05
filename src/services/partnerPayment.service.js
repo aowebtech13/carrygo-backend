@@ -116,7 +116,8 @@ const initialize = async (partnerId, body) => {
       email: user.email,
       amountNaira: q.amount,
       reference,
-      callbackUrl: `${common.FRONTEND_URL}/partner/payment/callback`,
+      // Registration returns to the website sign-up flow (step 5/5); other payments to the dashboard.
+      callbackUrl: q.purpose === 'registration' ? `${common.FRONTEND_URL}/dso-step4-registration` : `${common.FRONTEND_URL}/partner/payment/callback`,
       metadata: { paymentId: payment.id, partnerId: String(partnerId), purpose: q.purpose },
     });
   } catch (error) {

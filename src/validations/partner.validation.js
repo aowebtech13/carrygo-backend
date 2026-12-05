@@ -18,6 +18,16 @@ const register = {
     whatsappPhone: phone.required(),
     callPhone: phone.required(),
     cacNumber: Joi.string().trim().max(40).allow('', null),
+    password: Joi.string().custom(password),
+    // proof of email: the token from POST /partners/email/verify, or the OTP itself
+    emailToken: Joi.string(),
+    otp: Joi.alternatives().try(Joi.string(), Joi.number()),
+  }).xor('emailToken', 'otp'),
+};
+
+const verifyEmail = {
+  body: Joi.object().keys({
+    email: Joi.string().email().required(),
     otp: Joi.alternatives().try(Joi.string(), Joi.number()).required(),
   }),
 };
@@ -132,7 +142,7 @@ const updateSettings = {
 const verifyLicence = { params: Joi.object().keys({ token: Joi.string().hex().max(80).required() }) };
 
 module.exports = {
-  register, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
+  register, verifyEmail, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
   createAsset, updateAsset, assetOnly, assetDocument, assetActive, assetRemoval, assignRider, listAssets,
   inviteRider, riderOnly, riderActive, riderRemoval, activity,
   listApprovals, decide, listPartners, partnerOnly, lockPartner, assetTerm, assetLock, updatePrice, updateSettings, verifyLicence,
