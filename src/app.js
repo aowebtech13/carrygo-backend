@@ -36,7 +36,15 @@ if (config.env !== 'test') {
 app.use(helmet());
 
 // parse json request body
-app.use(express.json({ limit: '100mb' }));
+app.use(
+  express.json({
+    limit: '100mb',
+    // Keep the exact bytes for webhook signature checks (Paystack signs the raw body).
+    verify: (req, res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith('/v1/web/webhooks/')) req.rawBody = buf;
+    },
+  })
+);
 
 // parse urlencoded request body
 app.use(express.urlencoded({ extended: true, limit: '100mb', parameterLimit: 10000000 }));

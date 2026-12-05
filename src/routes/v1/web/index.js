@@ -12,8 +12,14 @@ const dashboardRoute = require('./dashboard.route');
 const transactionRoute = require('./transaction.route');
 const shopRoute = require('./shop.route');
 const offerRoute = require('./offer.route');
+const partnerRoute = require('./partner.route');
+const partnerAdminRoute = require('./partnerAdmin.route');
+const partnerController = require('../../../controllers/web/partner.controller');
 
 const router = express.Router();
+
+// Paystack calls this directly, so no cg-key; the request signature is checked instead.
+router.post('/webhooks/paystack', partnerController.paystackWebhook);
 
 const defaultRoutes = [
   {
@@ -67,6 +73,14 @@ const defaultRoutes = [
   {
     path: '/offers',
     route: offerRoute,
+  },
+  {
+    path: '/partners',
+    route: partnerRoute,
+  },
+  {
+    path: '/partner-admin',
+    route: partnerAdminRoute,
   },
 ];
 

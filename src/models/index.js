@@ -30,3 +30,14 @@ module.exports.ShopOrder = require('./shopOrder.model');
 module.exports.ShopOwner = require('./shopOwner.model');
 module.exports.ShopRating = require('./shopRating.model');
 module.exports.Offer = require('./offer.model');
+module.exports.PartnerAsset = require('./partnerAsset.model');
+module.exports.PartnerPayment = require('./partnerPayment.model');
+const partnerSupport = require('./partnerSupport.model');
+
+module.exports.AssetSlot = partnerSupport.AssetSlot;
+module.exports.AssetPrice = partnerSupport.AssetPrice;
+module.exports.PartnerSetting = partnerSupport.PartnerSetting;
+module.exports.PartnerLicence = partnerSupport.PartnerLicence;
+module.exports.ApprovalRequest = partnerSupport.ApprovalRequest;
+module.exports.PartnerInvite = partnerSupport.PartnerInvite;
+module.exports.PartnerAuditLog = partnerSupport.PartnerAuditLog;

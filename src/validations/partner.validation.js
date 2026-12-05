@@ -1,0 +1,139 @@
+/* eslint-disable prettier/prettier */
+const Joi = require('joi');
+const { objectId, password } = require('./custom.validation');
+
+const phone = Joi.string().trim().pattern(/^\+?[0-9 ]{7,16}$/).messages({ 'string.pattern.base': 'Enter a valid phone number' });
+const assetType = Joi.string().valid('motorcycle', 'truck_van', 'sedan_suv');
+const id = (name) => Joi.object().keys({ [name]: Joi.string().required().custom(objectId) });
+
+const register = {
+  body: Joi.object().keys({
+    firstName: Joi.string().trim().max(80).required(),
+    lastName: Joi.string().trim().max(80).required(),
+    gender: Joi.string().valid('male', 'female').required(),
+    businessName: Joi.string().trim().max(160).required(),
+    businessAddress: Joi.string().trim().max(300).required(),
+    areaOfOperation: Joi.string().valid('island', 'mainland').required(),
+    email: Joi.string().email().required(),
+    whatsappPhone: phone.required(),
+    callPhone: phone.required(),
+    cacNumber: Joi.string().trim().max(40).allow('', null),
+    otp: Joi.alternatives().try(Joi.string(), Joi.number()).required(),
+  }),
+};
+
+const login = { body: Joi.object().keys({ email: Joi.string().email().required(), password: Joi.string().required() }) };
+const loginLink = { body: Joi.object().keys({ email: Joi.string().email().required() }) };
+const consumeLink = { body: Joi.object().keys({ token: Joi.string().required() }) };
+const setPassword = {
+  body: Joi.object().keys({ password: Joi.string().required().custom(password), currentPassword: Joi.string().allow('', null) }),
+};
+
+const updateProfile = {
+  body: Joi.object()
+    .keys({
+      firstName: Joi.string().trim().max(80),
+      lastName: Joi.string().trim().max(80),
+      gender: Joi.string().valid('male', 'female'),
+      businessName: Joi.string().trim().max(160),
+      businessAddress: Joi.string().trim().max(300),
+      areaOfOperation: Joi.string().valid('island', 'mainland'),
+      whatsappPhone: phone,
+      callPhone: phone,
+      cacNumber: Joi.string().trim().max(40).allow(''),
+    })
+    .min(1),
+};
+
+const initializePayment = {
+  body: Joi.object().keys({
+    purpose: Joi.string().valid('registration', 'asset_addition', 'renewal').required(),
+    assetType: assetType.when('purpose', { is: 'renewal', then: Joi.optional(), otherwise: Joi.required() }),
+    quantity: Joi.number().integer().min(1).max(100).when('purpose', { is: 'renewal', then: Joi.optional(), otherwise: Joi.required() }),
+    assetIds: Joi.array().items(Joi.string().custom(objectId)).when('purpose', { is: 'renewal', then: Joi.required(), otherwise: Joi.forbidden() }),
+    rebranding: Joi.boolean().default(false),
+  }),
+};
+const paymentRef = { params: Joi.object().keys({ reference: Joi.string().max(80).required() }) };
+
+const assetFields = {
+  plateNumber: Joi.string().trim().max(20),
+  chassisNumber: Joi.string().trim().max(40),
+  engineNumber: Joi.string().trim().max(40),
+  brand: Joi.string().trim().max(60),
+  colour: Joi.string().trim().max(40),
+};
+const createAsset = {
+  body: Joi.object().keys({
+    assetType: assetType.required(),
+    plateNumber: assetFields.plateNumber.required(),
+    chassisNumber: assetFields.chassisNumber.required(),
+    engineNumber: assetFields.engineNumber.required(),
+    brand: assetFields.brand.required(),
+    colour: assetFields.colour.required(),
+  }),
+};
+const updateAsset = { params: id('assetId'), body: Joi.object().keys({ ...assetFields, note: Joi.string().max(500).allow('') }).min(1) };
+const assetOnly = { params: id('assetId') };
+const assetDocument = { params: id('assetId'), body: Joi.object().keys({ type: Joi.string().trim().max(60).required() }) };
+const assetActive = { params: id('assetId'), body: Joi.object().keys({ active: Joi.boolean().required() }) };
+const assetRemoval = { params: id('assetId'), body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
+const assignRider = { params: id('assetId'), body: Joi.object().keys({ riderId: Joi.string().custom(objectId).allow(null).required() }) };
+const listAssets = { query: Joi.object().keys({ status: Joi.string().valid('pending_approval', 'active', 'inactive', 'removal_requested', 'removed', 'expired', 'expiring') }) };
+
+const inviteRider = {
+  body: Joi.object()
+    .keys({ name: Joi.string().trim().max(120).allow(''), phone: phone.required(), email: Joi.string().email().allow('') }),
+};
+const riderOnly = { params: id('riderId') };
+const riderActive = { params: id('riderId'), body: Joi.object().keys({ active: Joi.boolean().required() }) };
+const riderRemoval = { params: id('riderId'), body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
+const activity = { query: Joi.object().keys({ page: Joi.number().integer().min(1), limit: Joi.number().integer().min(1).max(100) }) };
+
+// ---------------------------------------------------------------- admin
+
+const listApprovals = {
+  query: Joi.object().keys({
+    status: Joi.string().valid('pending', 'approved', 'declined', 'cancelled', 'all'),
+    type: Joi.string().valid('asset', 'documents', 'asset_change', 'removal', 'rider_removal', 'transfer'),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+  }),
+};
+const decide = {
+  params: id('requestId'),
+  body: Joi.object().keys({ decision: Joi.string().valid('approve', 'decline').required(), reason: Joi.string().trim().max(500).allow('') }),
+};
+const listPartners = {
+  query: Joi.object().keys({
+    filter: Joi.string().valid('paid_no_bikes', 'docs_pending', 'under_review', 'complete', 'unpaid', 'expiring', 'locked', 'all'),
+    search: Joi.string().allow(''),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+  }),
+};
+const partnerOnly = { params: id('partnerId') };
+const lockPartner = { params: id('partnerId'), body: Joi.object().keys({ locked: Joi.boolean().required(), reason: Joi.string().trim().max(500).allow('') }) };
+const assetTerm = { params: id('assetId'), body: Joi.object().keys({ termStart: Joi.date(), termExpiry: Joi.date() }).min(1) };
+const assetLock = { params: id('assetId'), body: Joi.object().keys({ locked: Joi.boolean().required() }) };
+const fee = Joi.number().min(0).allow(null);
+const updatePrice = {
+  params: Joi.object().keys({ assetType: assetType.required() }),
+  body: Joi.object().keys({ registrationFee: fee, brandingFee: fee, renewalFee: fee, rebrandingFee: fee }).min(1),
+};
+const updateSettings = {
+  body: Joi.object().keys({
+    requiredDocuments: Joi.array()
+      .items(Joi.object().keys({ type: Joi.string().trim().pattern(/^[a-z0-9_]+$/).max(60).required(), label: Joi.string().trim().max(120).required() }))
+      .min(1)
+      .unique('type'),
+  }),
+};
+const verifyLicence = { params: Joi.object().keys({ token: Joi.string().hex().max(80).required() }) };
+
+module.exports = {
+  register, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
+  createAsset, updateAsset, assetOnly, assetDocument, assetActive, assetRemoval, assignRider, listAssets,
+  inviteRider, riderOnly, riderActive, riderRemoval, activity,
+  listApprovals, decide, listPartners, partnerOnly, lockPartner, assetTerm, assetLock, updatePrice, updateSettings, verifyLicence,
+};

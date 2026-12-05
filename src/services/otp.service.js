@@ -117,6 +117,7 @@ const generateOtp = async(recipient)=>{
 
 module.exports = {
     sendOtp,
+    sendSmsWithKudi,
     verifyOtp,
     generateOtp,
 };

@@ -33,7 +33,8 @@ const checkPrivileges =
         console.log('privilegesInLowerCaps',privilegesInLowerCaps);
         console.log('privilege',privilege);
 
-        if(!privilegesInLowerCaps.includes(privilege)){
+        // `privilege` is the rest-parameter array; pass if the admin has any of them
+        if(!privilege.some((p) => privilegesInLowerCaps.includes(String(p).toLowerCase()))){
             console.log('unat');
             return next(new ApiError(httpStatus.UNAUTHORIZED, "You don't have access to this feature"));
         }

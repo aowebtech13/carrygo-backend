@@ -87,6 +87,29 @@ const schema = mongoose.Schema(
           type: Date, 
           default: Date.now()
       },
+      // ---- Partner programme (PRD: Partner Dashboard) ----
+      businessName: { type: String, trim: true },
+      businessAddress: { type: String, trim: true },
+      areaOfOperation: { type: String, enum: ['island', 'mainland', null], default: null },
+      whatsappPhone: { type: String, trim: true },
+      callPhone: { type: String, trim: true },
+      cacNumber: { type: String, trim: true },
+      cacDoc: { type: String, trim: true },
+      photo: { type: String, trim: true },
+      // details_entered -> paid -> bikes_docs_pending -> under_review -> complete
+      registrationStatus: {
+        type: String,
+        enum: ['details_entered', 'paid', 'bikes_docs_pending', 'under_review', 'complete', null],
+        default: null,
+        index: true,
+      },
+      // active | locked (read-only, no jobs) | removed (de-branded and removed)
+      partnerStatus: { type: String, enum: ['active', 'locked', 'removed'], default: 'active', index: true },
+      lockedReason: { type: String, trim: true },
+      partnershipStart: { type: Date },
+      paidAt: { type: Date },
+      completedAt: { type: Date },
+      lastReminderAt: { type: Date },
     },
     {
       timestamps: true,

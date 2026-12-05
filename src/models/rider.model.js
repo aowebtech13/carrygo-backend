@@ -14,6 +14,11 @@ const schema = mongoose.Schema(
         trim: true,
         default: ''
     },
+    // Partner programme: the partner's user id (dsoId historically held a display name)
+    partnerId: { type: String, trim: true, index: true },
+    assignedAssetId: { type: String, trim: true, default: null },
+    // Set by the partner: 'inactive' stops new jobs straight away
+    partnerStatus: { type: String, enum: ['active', 'inactive'], default: 'active' },
     type: {
         type: String,
         trim: true,

@@ -32,6 +32,12 @@ const createRider = async (body, type) => {
     await createPassword({email:body.email,password:body.password})
     await Rider.create({userId: user.id,type, dsoId: body.dsoId || ''});
     Wallet.create({userId: user.id});
+    // Partner programme: when the website sends the partner's user id, link the
+    // rider to that partner (older clients sent a display name, which is ignored).
+    if (body.dsoId) {
+      // eslint-disable-next-line global-require
+      await require('./partner.service').linkRiderToPartner(user.id, body.dsoId, { phone: body.phone, email: body.email });
+    }
     return user
 };
 

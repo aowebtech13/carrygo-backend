@@ -7,6 +7,9 @@ const app = require('./utils/websocket');
 let server;
 mongoose.connect(config.mongoose.url, config.mongoose.options).then(() => {
   logger.info('Connected to MongoDB');
+  // Partner programme: daily expiry alerts and document reminders
+  // eslint-disable-next-line global-require
+  if (config.env !== 'test') require('./services/partnerCron.service').start();
   server = app.listen(config.port, () => { 
     logger.info(`Listening to port ${config.port}`);
   });
