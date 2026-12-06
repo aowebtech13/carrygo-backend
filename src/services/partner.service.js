@@ -20,6 +20,13 @@ const licenceService = require('./partnerLicence.service');
 
 const LOGIN_LINK_HOURS = 24;
 
+/** A migrated DSO signing in by any route has claimed their account. */
+const markClaimed = async (dso) => {
+  if (dso && dso.migrationBatchId && !dso.claimedAt) {
+    await DSO.updateOne({ _id: dso._id }, { $set: { claimedAt: new Date() } });
+  }
+};
+
 const normaliseEmail = (email) => String(email || '').trim().toLowerCase();
 
 // ------------------------------------------------------------------ registration
@@ -131,6 +138,7 @@ const login = async (email, password) => {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'This account isn\'t set up for the partner dashboard yet. Register to continue.');
   }
   if (dso.partnerStatus === 'removed') throw new ApiError(httpStatus.FORBIDDEN, 'This partnership has been removed');
+  await markClaimed(dso);
   const tokens = await tokenService.generateAuthTokens(user);
   return { partnerId: user.id, registrationStatus: dso.registrationStatus, tokens };
 };
@@ -169,6 +177,7 @@ const consumeLoginLink = async (token) => {
   const user = await User.findById(tokenDoc.user);
   if (!user || user.userType !== 'dso') throw new ApiError(httpStatus.UNAUTHORIZED, 'Account not found');
   const dso = await DSO.findOne({ userId: user.id });
+  await markClaimed(dso);
   const tokens = await tokenService.generateAuthTokens(user);
   return { partnerId: user.id, registrationStatus: dso && dso.registrationStatus, needsPassword: !user.password, tokens };
 };
@@ -385,7 +394,7 @@ const linkRiderToPartner = async (riderUserId, partnerId, contact = {}) => {
   const or = [];
   if (contact.phone) or.push({ phone: contact.phone });
   if (contact.email) or.push({ email: normaliseEmail(contact.email) });
-  if (or.length) await PartnerInvite.updateMany({ partnerId: String(partnerId), status: 'sent', $or: or }, { $set: { status: 'joined' } });
+  if (or.length) await PartnerInvite.updateMany({ partnerId: String(partnerId), status: { $in: ['sent', 'queued'] }, $or: or }, { $set: { status: 'joined' } });
   return true;
 };
 

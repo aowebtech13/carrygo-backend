@@ -1,5 +1,6 @@
 /* eslint-disable prettier/prettier */
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const validate = require('../../../middlewares/validate');
 const { auth, checkKey } = require('../../../middlewares/auth');
 const { requirePartner } = require('../../../middlewares/partnerAuth');
@@ -17,10 +18,21 @@ const signedIn = [checkKey, auth()];
 const unpaidOk = [...signedIn, requirePartner({ paid: false })];
 const read = [...signedIn, requirePartner()];
 const write = [...signedIn, requirePartner({ write: true })];
+// public bike reports: anyone can send one, so keep it to a few per visitor
+// (the app runs behind a load balancer without "trust proxy", so key on the forwarded client address)
+const clientKey = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip;
+const reportLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, keyGenerator: clientKey, message: { code: 429, message: 'Too many reports from this device. Try again in a few minutes.' } });
+const claimLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyGenerator: clientKey });
 
 // public
 router.get('/prices', checkKey, c.getPrices);
 router.get('/licences/:token/verify', checkKey, validate(v.verifyLicence), c.verifyLicence);
+router.get('/bikes/:code', checkKey, validate(v.publicBike), c.getPublicBike);
+router.post('/bikes/:code/reports', checkKey, reportLimiter, upload.single('photo'), validate(v.createReport), c.reportBike);
+
+// migrated DSOs claiming their account
+router.get('/claim/:token', checkKey, claimLimiter, validate(v.claimPreview), c.previewClaim);
+router.post('/claim', checkKey, claimLimiter, validate(v.claimAccount), c.claimAccount);
 
 // registration & sign-in
 router.post('/email/verify', checkKey, validate(v.verifyEmail), c.verifyEmail);

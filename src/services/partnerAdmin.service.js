@@ -57,15 +57,6 @@ const notifyPartner = async (partnerId, subject, message) => {
   ]);
 };
 
-const newShortCode = async () => {
-  for (let i = 0; i < 10; i += 1) {
-    const code = `CG${common.randomCode(6)}`;
-    // eslint-disable-next-line no-await-in-loop
-    if (!(await PartnerAsset.exists({ shortCode: code }))) return code;
-  }
-  throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Could not generate a bike code');
-};
-
 const approveAsset = async (asset) => {
   const settings = await common.getSettings();
   const missing = settings.requiredDocuments.filter((d) => !asset.documents.some((doc) => doc.type === d.type && doc.status !== 'rejected'));
@@ -79,7 +70,7 @@ const approveAsset = async (asset) => {
   asset.docsStatus = 'approved';
   asset.declineReason = undefined;
   asset.documents.forEach((d) => { d.status = 'approved'; });
-  if (!asset.shortCode) asset.shortCode = await newShortCode();
+  if (!asset.shortCode) asset.shortCode = await common.newShortCode();
   await asset.save();
 };
 

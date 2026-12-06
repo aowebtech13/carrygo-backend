@@ -141,9 +141,61 @@ const updateSettings = {
 };
 const verifyLicence = { params: Joi.object().keys({ token: Joi.string().hex().max(80).required() }) };
 
+// ---------------------------------------------------------------- Phase 2: bike page, reports, lookup, migration
+
+const bikeCode = Joi.object().keys({ code: Joi.string().trim().max(40).required() });
+const publicBike = { params: bikeCode };
+const createReport = {
+  params: bikeCode,
+  body: Joi.object().keys({
+    category: Joi.string().valid('unsafe_riding', 'off_platform', 'overcharging', 'rude', 'damaged_goods', 'not_the_rider', 'other').default('other'),
+    description: Joi.string().trim().min(10).max(2000).required()
+      .messages({ 'string.min': 'Tell us a little more (at least 10 characters)' }),
+    name: Joi.string().trim().max(120).allow(''),
+    contact: Joi.string().trim().max(120).allow(''),
+  }),
+};
+const lookup = { query: Joi.object().keys({ q: Joi.string().trim().max(300).required() }) };
+const reissueCode = { params: id('assetId'), body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }) };
+const listReports = {
+  query: Joi.object().keys({
+    status: Joi.string().valid('open', 'reviewing', 'resolved', 'dismissed', 'active', 'all'),
+    assetId: Joi.string().custom(objectId),
+    partnerId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+  }),
+};
+const updateReport = {
+  params: id('reportId'),
+  body: Joi.object().keys({
+    status: Joi.string().valid('open', 'reviewing', 'resolved', 'dismissed'),
+    note: Joi.string().trim().max(2000).allow(''),
+  }).min(1),
+};
+const cell = Joi.alternatives().try(Joi.string().allow('').max(300), Joi.number()).allow(null);
+const migrationRows = Joi.array().min(1).max(500).items(
+  Joi.object().keys({
+    line: Joi.number().integer(),
+    companyName: cell, contactName: cell, email: cell, phone: cell, plate: cell, vehicleType: cell,
+    riderPhone: cell, termEndDate: cell, chassisNumber: cell, engineNumber: cell, brand: cell, colour: cell, areaOfOperation: cell,
+  }).unknown(false)
+).required();
+const migrationPreview = { body: Joi.object().keys({ rows: migrationRows }) };
+const migrationImport = { body: Joi.object().keys({ name: Joi.string().trim().max(120).allow(''), rows: migrationRows }) };
+const batchOnly = { params: id('batchId') };
+const claimInvites = {
+  params: id('batchId'),
+  body: Joi.object().keys({ partnerIds: Joi.array().items(Joi.string().custom(objectId)), resend: Joi.boolean() }),
+};
+const claimPreview = { params: Joi.object().keys({ token: Joi.string().max(600).required() }) };
+const claimAccount = { body: Joi.object().keys({ token: Joi.string().max(600).required(), password: Joi.string().required().custom(password) }) };
+
 module.exports = {
   register, verifyEmail, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
   createAsset, updateAsset, assetOnly, assetDocument, assetActive, assetRemoval, assignRider, listAssets,
   inviteRider, riderOnly, riderActive, riderRemoval, activity,
   listApprovals, decide, listPartners, partnerOnly, lockPartner, assetTerm, assetLock, updatePrice, updateSettings, verifyLicence,
+  publicBike, createReport, lookup, reissueCode, listReports, updateReport,
+  migrationPreview, migrationImport, batchOnly, claimInvites, claimPreview, claimAccount,
 };

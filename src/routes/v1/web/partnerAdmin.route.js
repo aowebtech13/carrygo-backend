@@ -30,6 +30,19 @@ router.post('/assets/:assetId/lock', ...admin, validate(v.assetLock), c.lockAsse
 router.post('/assets/:assetId/debranded', ...admin, validate(v.assetOnly), c.debrandAsset);
 router.post('/assets/:assetId/rebranded', ...admin, validate(v.assetOnly), c.rebrandedAsset);
 
+router.get('/lookup', ...admin, validate(v.lookup), c.lookup);
+router.post('/assets/:assetId/code/reissue', ...admin, validate(v.reissueCode), c.reissueCode);
+
+router.get('/reports', ...admin, validate(v.listReports), c.listReports);
+router.get('/reports/count', ...admin, c.reportCount);
+router.post('/reports/:reportId', ...admin, validate(v.updateReport), c.updateReport);
+
+router.post('/migration/preview', ...admin, validate(v.migrationPreview), c.previewMigration);
+router.post('/migration/import', ...admin, validate(v.migrationImport), c.importMigration);
+router.get('/migration/batches', ...admin, c.listBatches);
+router.get('/migration/batches/:batchId', ...admin, validate(v.batchOnly), c.getBatch);
+router.post('/migration/batches/:batchId/invite', ...admin, validate(v.claimInvites), c.sendClaimInvites);
+
 router.get('/prices', ...config, c.getPrices);
 router.put('/prices/:assetType', ...config, validate(v.updatePrice), c.updatePrice);
 router.get('/settings', ...config, c.getSettings);

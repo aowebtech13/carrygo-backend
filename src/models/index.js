@@ -41,3 +41,5 @@ module.exports.PartnerLicence = partnerSupport.PartnerLicence;
 module.exports.ApprovalRequest = partnerSupport.ApprovalRequest;
 module.exports.PartnerInvite = partnerSupport.PartnerInvite;
 module.exports.PartnerAuditLog = partnerSupport.PartnerAuditLog;
+module.exports.BikeReport = partnerSupport.BikeReport;
+module.exports.MigrationBatch = partnerSupport.MigrationBatch;

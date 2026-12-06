@@ -12,6 +12,8 @@ const toJSON = require('./plugins/partnerToJSON.plugin'); // keeps timestamps
  *  ApprovalRequest  — the admin approvals queue
  *  PartnerInvite    — riders invited by a partner
  *  PartnerAuditLog  — who did what, when
+ *  BikeReport       — "Report this bike or rider" from the public bike page
+ *  MigrationBatch   — one CSV import of existing DSOs
  */
 
 const assetSlotSchema = mongoose.Schema(
@@ -102,7 +104,8 @@ const inviteSchema = mongoose.Schema(
     name: { type: String, trim: true },
     phone: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
-    status: { type: String, enum: ['sent', 'joined'], default: 'sent' },
+    // queued: imported in the migration, sent together with the partner's claim invite
+    status: { type: String, enum: ['queued', 'sent', 'joined'], default: 'sent' },
   },
   { timestamps: true }
 );
@@ -123,6 +126,43 @@ const auditSchema = mongoose.Schema(
 auditSchema.plugin(toJSON);
 auditSchema.plugin(paginate);
 
+const bikeReportSchema = mongoose.Schema(
+  {
+    assetId: { type: String, required: true, index: true },
+    partnerId: { type: String, index: true },
+    riderId: { type: String, default: null }, // rider assigned when the report was made
+    shortCode: { type: String, uppercase: true },
+    plateNumber: { type: String, uppercase: true },
+    category: { type: String, enum: ['unsafe_riding', 'off_platform', 'overcharging', 'rude', 'damaged_goods', 'not_the_rider', 'other'], default: 'other' },
+    description: { type: String, trim: true, required: true },
+    photo: { type: String },
+    reporterName: { type: String, trim: true },
+    reporterContact: { type: String, trim: true }, // optional phone or email
+    status: { type: String, enum: ['open', 'reviewing', 'resolved', 'dismissed'], default: 'open', index: true },
+    adminNote: { type: String, trim: true },
+    handledBy: { type: String },
+    handledAt: { type: Date },
+  },
+  { timestamps: true }
+);
+bikeReportSchema.plugin(toJSON);
+bikeReportSchema.plugin(paginate);
+
+const migrationBatchSchema = mongoose.Schema(
+  {
+    name: { type: String, trim: true, required: true },
+    createdBy: { type: String },
+    partnerIds: { type: [String], default: [] },
+    partnersCreated: { type: Number, default: 0 },
+    partnersUpdated: { type: Number, default: 0 },
+    assetsCreated: { type: Number, default: 0 },
+    ridersLinked: { type: Number, default: 0 },
+    ridersInvited: { type: Number, default: 0 },
+  },
+  { timestamps: true }
+);
+migrationBatchSchema.plugin(toJSON);
+
 module.exports = {
   AssetSlot: mongoose.model('AssetSlot', assetSlotSchema),
   AssetPrice: mongoose.model('AssetPrice', assetPriceSchema),
@@ -131,4 +171,6 @@ module.exports = {
   ApprovalRequest: mongoose.model('ApprovalRequest', approvalSchema),
   PartnerInvite: mongoose.model('PartnerInvite', inviteSchema),
   PartnerAuditLog: mongoose.model('PartnerAuditLog', auditSchema),
+  BikeReport: mongoose.model('BikeReport', bikeReportSchema),
+  MigrationBatch: mongoose.model('MigrationBatch', migrationBatchSchema),
 };

@@ -235,6 +235,22 @@ const randomCode = (length) => {
   return out;
 };
 
+/**
+ * A bike's sticker code: CG + 6 characters that are easy to read aloud and
+ * type (no 0/O/1/I). Never reuses a live or cancelled code.
+ */
+const newShortCode = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    const code = `CG${randomCode(6)}`;
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await PartnerAsset.exists({ $or: [{ shortCode: code }, { 'retiredCodes.code': code }] }))) return code;
+  }
+  throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Could not generate a bike code');
+};
+
+/** Public URL behind a bike's QR sticker. */
+const bikeUrl = (code) => `${FRONTEND_URL}/b/${encodeURIComponent(code)}`;
+
 module.exports = {
   FRONTEND_URL,
   TERM_MONTHS,
@@ -257,4 +273,6 @@ module.exports = {
   recomputeRegistrationStatus,
   addTerm,
   randomCode,
+  newShortCode,
+  bikeUrl,
 };

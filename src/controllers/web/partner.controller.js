@@ -6,6 +6,8 @@ const assetService = require('../../services/partnerAsset.service');
 const paymentService = require('../../services/partnerPayment.service');
 const licenceService = require('../../services/partnerLicence.service');
 const common = require('../../services/partnerCommon.service');
+const enforcement = require('../../services/partnerEnforcement.service');
+const migration = require('../../services/partnerMigration.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 const pid = (req) => req.partner.id;
@@ -18,6 +20,13 @@ const getPrices = catchAsync(async (req, res) => {
   });
 });
 const verifyLicence = catchAsync(async (req, res) => respond(res, 'Licence checked', await licenceService.verifyLicence(req.params.token)));
+const getPublicBike = catchAsync(async (req, res) => {
+  res.set('Cache-Control', 'no-store'); // status must always be current
+  respond(res, 'Bike checked', await enforcement.getPublicBike(req.params.code));
+});
+const reportBike = catchAsync(async (req, res) => respond(res, 'Thanks. CarryGo will look into this.', await enforcement.createReport(req.params.code, req.body, req.file), httpStatus.CREATED));
+const previewClaim = catchAsync(async (req, res) => respond(res, 'Invite checked', await migration.previewClaim(req.params.token)));
+const claimAccount = catchAsync(async (req, res) => respond(res, 'Account claimed', await migration.claimAccount(req.body.token, req.body.password)));
 
 // ---------------------------------------------------------------- auth
 const verifyEmail = catchAsync(async (req, res) => respond(res, 'Email confirmed', await partnerService.verifyEmailForRegistration(req.body.email, req.body.otp)));
@@ -86,6 +95,7 @@ const downloadLicence = catchAsync(async (req, res) => {
 });
 
 module.exports = {
+  getPublicBike, reportBike, previewClaim, claimAccount,
   getPrices, verifyLicence,
   verifyEmail, register, login, requestLoginLink, consumeLoginLink, setPassword,
   getDashboard, getMe, updateProfile, uploadPhoto, uploadCac, getActivity,

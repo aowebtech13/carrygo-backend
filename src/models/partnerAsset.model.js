@@ -35,8 +35,9 @@ const schema = mongoose.Schema(
     assetType: { type: String, enum: ASSET_TYPES, required: true },
     slotId: { type: String }, // the paid slot this asset used
     plateNumber: { type: String, trim: true, uppercase: true, index: true },
-    chassisNumber: { type: String, trim: true, uppercase: true, required: true },
-    engineNumber: { type: String, trim: true, uppercase: true, required: true },
+    // migrated bikes (imported from the old DSO list) may not have these yet
+    chassisNumber: { type: String, trim: true, uppercase: true, required() { return !this.migrated; } },
+    engineNumber: { type: String, trim: true, uppercase: true, required() { return !this.migrated; } },
     brand: { type: String, trim: true },
     colour: { type: String, trim: true },
     photos: { type: [String], default: [] },
@@ -52,7 +53,14 @@ const schema = mongoose.Schema(
     expiryAlertsSent: { type: [Number], default: [] }, // days-before values already alerted this term
     rebrandingRequested: { type: Boolean, default: false },
     debrandedAt: { type: Date },
-    shortCode: { type: String, trim: true, uppercase: true, sparse: true, unique: true }, // printed under the QR (Phase 2)
+    shortCode: { type: String, trim: true, uppercase: true, sparse: true, unique: true }, // printed under the QR sticker
+    // codes CarryGo cancelled (lost/damaged sticker, misuse); scanning one says so
+    retiredCodes: {
+      type: [{ code: { type: String, uppercase: true }, retiredAt: Date, retiredBy: String, reason: String, _id: false }],
+      default: [],
+    },
+    migrated: { type: Boolean, default: false }, // imported in the Phase 2 migration
+    migrationBatchId: { type: String, index: true },
     assignedRiderId: { type: String, default: null },
     lastActivityAt: { type: Date, default: Date.now },
   },
@@ -61,6 +69,7 @@ const schema = mongoose.Schema(
   }
 );
 
+schema.index({ 'retiredCodes.code': 1 });
 schema.plugin(toJSON);
 schema.plugin(paginate);
 

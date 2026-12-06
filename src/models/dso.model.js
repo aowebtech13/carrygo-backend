@@ -110,6 +110,10 @@ const schema = mongoose.Schema(
       paidAt: { type: Date },
       completedAt: { type: Date },
       lastReminderAt: { type: Date },
+      // Phase 2 migration: existing DSOs imported from CSV, then invited to claim
+      migrationBatchId: { type: String, index: true },
+      claimInvitedAt: { type: Date },
+      claimedAt: { type: Date },
     },
     {
       timestamps: true,

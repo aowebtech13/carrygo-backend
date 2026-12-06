@@ -46,6 +46,7 @@ const presentAsset = async (asset, now = new Date()) => {
   const json = asset.toJSON();
   json.termState = asset.termState(now);
   json.daysLeft = asset.termExpiry ? Math.ceil((asset.termExpiry - now) / 86400000) : null;
+  json.bikeUrl = asset.shortCode ? common.bikeUrl(asset.shortCode) : null;
   json.pendingRequests = await ApprovalRequest.find({ targetId: asset.id, status: 'pending' }).select('type note createdAt payload');
   if (asset.assignedRiderId) {
     const user = await User.findById(asset.assignedRiderId).select('firstName lastName phone avatar');

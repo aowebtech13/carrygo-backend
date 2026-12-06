@@ -4,6 +4,8 @@ const catchAsync = require('../../utils/catchAsync');
 const adminService = require('../../services/partnerAdmin.service');
 const licenceService = require('../../services/partnerLicence.service');
 const common = require('../../services/partnerCommon.service');
+const enforcement = require('../../services/partnerEnforcement.service');
+const migration = require('../../services/partnerMigration.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 
@@ -34,7 +36,26 @@ const updatePrice = catchAsync(async (req, res) => respond(res, 'Price updated',
 const getSettings = catchAsync(async (req, res) => respond(res, 'Settings retrieved', { settings: await common.getSettings() }));
 const updateSettings = catchAsync(async (req, res) => respond(res, 'Settings updated', { settings: await adminService.updateSettings(req.body, req.user) }));
 
+// enforcement
+const lookup = catchAsync(async (req, res) => respond(res, 'Lookup done', await enforcement.lookup(req.query.q)));
+const reissueCode = catchAsync(async (req, res) => respond(res, 'New code issued', { asset: await enforcement.reissueCode(req.params.assetId, req.user, req.body.reason) }));
+const listReports = catchAsync(async (req, res) => respond(res, 'Reports retrieved', await enforcement.listReports(req.query)));
+const reportCount = catchAsync(async (req, res) => respond(res, 'Open reports', { open: await enforcement.openReportCount() }));
+const updateReport = catchAsync(async (req, res) => respond(res, 'Report updated', { report: await enforcement.updateReport(req.params.reportId, req.user, req.body) }));
+
+// migration
+const previewMigration = catchAsync(async (req, res) => respond(res, 'File checked', await migration.preview(req.body.rows)));
+const importMigration = catchAsync(async (req, res) => respond(res, 'Imported', { batch: await migration.importBatch(req.body.name, req.body.rows, req.user) }, httpStatus.CREATED));
+const listBatches = catchAsync(async (req, res) => respond(res, 'Batches retrieved', { batches: await migration.listBatches() }));
+const getBatch = catchAsync(async (req, res) => respond(res, 'Batch retrieved', await migration.getBatch(req.params.batchId)));
+const sendClaimInvites = catchAsync(async (req, res) => {
+  const result = await migration.sendClaimInvites(req.params.batchId, req.user, req.body);
+  respond(res, result.sent ? `Sent ${result.sent} invite${result.sent === 1 ? '' : 's'}` : 'Everyone in this batch has already been invited', result);
+});
+
 module.exports = {
+  lookup, reissueCode, listReports, reportCount, updateReport,
+  previewMigration, importMigration, listBatches, getBatch, sendClaimInvites,
   listApprovals, pendingCount, decide,
   listPartners, getPartner, lockPartner, remindPartner, downloadLicence,
   updateAssetTerm, lockAsset, debrandAsset, rebrandedAsset,
