@@ -146,6 +146,7 @@ const updateSettings = {
       .min(1)
       .unique('type'),
     commissionRate: Joi.number().min(0).max(100),
+    cashJobFee: Joi.number().integer().min(0).max(1000000),
   }).min(1),
 };
 const verifyLicence = { params: Joi.object().keys({ token: Joi.string().hex().max(80).required() }) };
@@ -258,10 +259,36 @@ const reportSold = {
 const notRenewing = { params: id('assetId'), body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
 const leaving = { body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
 
+// ---------------------------------------------------------------- Phase 4: paying through CarryGo, earnings, payouts
+const customerPay = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }) };
+const customerPaymentCheck = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ reference: Joi.string().trim().max(80).required() }) };
+const earnings = { query: Joi.object().keys({ page: Joi.number().integer().min(1), limit: Joi.number().integer().min(1).max(100) }) };
+const saveBank = {
+  body: Joi.object().keys({
+    bankCode: Joi.string().trim().max(20).required(),
+    accountNumber: Joi.string().trim().pattern(/^\d{10}$/).required().messages({ 'string.pattern.base': 'Account numbers have 10 digits' }),
+  }),
+};
+const listBalances = { query: Joi.object().keys({ view: Joi.string().valid('owed', 'owing', 'all'), page: Joi.number().integer().min(1), limit: Joi.number().integer().min(1).max(100) }) };
+const partnerLedger = { params: id('partnerId'), query: Joi.object().keys({ page: Joi.number().integer().min(1), limit: Joi.number().integer().min(1).max(100) }) };
+const recordPayout = {
+  params: id('partnerId'),
+  body: Joi.object().keys({
+    amount: Joi.number().integer().min(1).max(100000000).required(),
+    reference: Joi.string().trim().min(3).max(120).required(),
+    note: Joi.string().trim().max(500).allow(''),
+  }),
+};
+const refundDelivery = {
+  params: id('requestId'),
+  body: Joi.object().keys({ amount: Joi.number().integer().min(1).max(10000000), reason: Joi.string().trim().min(3).max(500).required() }),
+};
+
 module.exports = {
   deliveryOtp, createDelivery, customerThread, customerMessage, customerOffer, customerRate,
   threadOnly, threadMessage, threadOffer, threadDecline, threadCancel, listDeliveries, confirmJob, jobStatus, riderJob, riderJobStatus,
   reportSold, notRenewing, leaving,
+  customerPay, customerPaymentCheck, earnings, saveBank, listBalances, partnerLedger, recordPayout, refundDelivery,
   register, verifyEmail, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
   createAsset, updateAsset, assetOnly, assetDocument, assetActive, assetRemoval, assignRider, listAssets,
   inviteRider, riderOnly, riderActive, riderRemoval, activity,

@@ -117,6 +117,14 @@ const schema = mongoose.Schema(
       // P18: partner said they're leaving; when CarryGo accepts, bikes are de-branded and the partner removed
       notRenewing: { type: Boolean, default: false },
       leavingAcceptedAt: { type: Date },
+      // Phase 4: where CarryGo sends delivery earnings (account name checked with Paystack)
+      payoutBank: {
+        bankCode: { type: String },
+        bankName: { type: String },
+        accountNumber: { type: String },
+        accountName: { type: String },
+        verifiedAt: { type: Date },
+      },
     },
     {
       timestamps: true,

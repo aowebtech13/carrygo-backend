@@ -56,7 +56,10 @@ const partnerSettingSchema = mongoose.Schema(
         { type: 'roadworthiness', label: 'Roadworthiness certificate' },
       ],
     },
-    commissionRate: { type: Number, default: 0, min: 0, max: 100 }, // percent of each scan-to-book job (0 until payments run through CarryGo)
+    // Phase 4: CarryGo's percentage of each scan-to-book job paid through CarryGo
+    commissionRate: { type: Number, default: 10, min: 0, max: 100 },
+    // flat naira fee per delivered job paid in cash (PRD: "a flat fee per agreed job")
+    cashJobFee: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );

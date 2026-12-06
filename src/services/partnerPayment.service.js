@@ -256,7 +256,10 @@ const handleWebhook = async (rawBody, signature, event) => {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Invalid signature');
   }
   if (event && event.event === 'charge.success') {
-    await confirmFromPaystack(event.data, 'webhook');
+    const partnerPayment = await confirmFromPaystack(event.data, 'webhook');
+    // not a partner fee: maybe a customer paying for a delivery (Phase 4)
+    // eslint-disable-next-line global-require
+    if (!partnerPayment) await require('./partnerEarnings.service').confirmDeliveryPayment(event.data, 'webhook');
   }
 };
 

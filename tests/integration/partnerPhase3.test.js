@@ -146,7 +146,7 @@ describe('agreeing a price and running the job', () => {
 
     t = await delivery.agree(await asPartner(), 'partner', partnerId);
     expect(t.status).toBe('job');
-    expect(t.job).toMatchObject({ status: 'agreed', agreedPrice: 3500, commission: 0 });
+    expect(t.job).toMatchObject({ status: 'agreed', agreedPrice: 3500, commission: 350, cashFee: 0 }); // 10% default commission
 
     // no more offers once agreed
     await expect(delivery.makeOffer(await asPartner(), 'partner', partnerId, 5000)).rejects.toThrow(/open/);

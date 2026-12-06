@@ -9,6 +9,7 @@ const common = require('../../services/partnerCommon.service');
 const enforcement = require('../../services/partnerEnforcement.service');
 const migration = require('../../services/partnerMigration.service');
 const delivery = require('../../services/partnerDelivery.service');
+const earnings = require('../../services/partnerEarnings.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 const pid = (req) => req.partner.id;
@@ -128,7 +129,15 @@ const downloadLicence = catchAsync(async (req, res) => {
   res.send(buffer);
 });
 
+// ---------------------------------------------------------------- Phase 4: paying through CarryGo, earnings
+const customerPay = catchAsync(async (req, res) => respond(res, 'Checkout ready', await delivery.customerPay(await customerRequest(req))));
+const customerPaymentCheck = catchAsync(async (req, res) => respond(res, 'Payment checked', await delivery.customerPaymentCheck(await customerRequest(req), req.body.reference)));
+const getEarnings = catchAsync(async (req, res) => { noStore(res); respond(res, 'Earnings', await earnings.earningsFor(pid(req), req.query)); });
+const listBanks = catchAsync(async (req, res) => respond(res, 'Banks', { banks: await earnings.listBanks() }));
+const saveBank = catchAsync(async (req, res) => respond(res, 'Bank account saved', { bank: await earnings.saveBank(pid(req), req.body) }));
+
 module.exports = {
+  customerPay, customerPaymentCheck, getEarnings, listBanks, saveBank,
   sendDeliveryCode, createDelivery, customerThread, customerMessage, customerOffer, customerAgree, customerCancel, customerRate,
   riderJob, riderJobStatus,
   listDeliveries, partnerThread, partnerMessage, partnerOffer, partnerAgree, partnerDecline, confirmJob, partnerJobStatus, deliveryStats,

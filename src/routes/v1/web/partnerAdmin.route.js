@@ -38,6 +38,10 @@ router.get('/reports/count', ...admin, c.reportCount);
 router.post('/reports/:reportId', ...admin, validate(v.updateReport), c.updateReport);
 
 router.get('/deliveries', ...admin, validate(v.listDeliveries), c.listDeliveries);
+router.post('/deliveries/:requestId/refund', ...admin, validate(v.refundDelivery), c.refundDelivery);
+router.get('/payouts', ...admin, validate(v.listBalances), c.listBalances);
+router.get('/payouts/:partnerId', ...admin, validate(v.partnerLedger), c.partnerLedger);
+router.post('/payouts/:partnerId', ...admin, validate(v.recordPayout), c.recordPayout);
 router.get('/deliveries/:requestId', ...admin, validate(v.threadOnly), c.getDelivery);
 router.post('/deliveries/:requestId/messages', ...admin, validate(v.threadMessage), c.postDeliveryMessage);
 router.post('/deliveries/:requestId/cancel', ...admin, validate(v.threadCancel), c.cancelDelivery);

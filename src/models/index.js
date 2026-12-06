@@ -48,3 +48,9 @@ const partnerDelivery = require('./partnerDelivery.model');
 module.exports.DeliveryRequest = partnerDelivery.DeliveryRequest;
 module.exports.DeliveryMessage = partnerDelivery.DeliveryMessage;
 module.exports.DeliveryJob = partnerDelivery.DeliveryJob;
+
+const partnerLedger = require('./partnerLedger.model');
+
+module.exports.DeliveryPayment = partnerLedger.DeliveryPayment;
+module.exports.PartnerLedger = partnerLedger.PartnerLedger;
+module.exports.PartnerPayout = partnerLedger.PartnerPayout;

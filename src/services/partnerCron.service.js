@@ -128,6 +128,9 @@ const runPaymentReconcile = async () => {
     // eslint-disable-next-line global-require
     const result = await require('./partnerPayment.service').reconcilePending();
     if (result.confirmed || result.expired) logger.info(`[partner-cron] payments: ${result.confirmed} confirmed, ${result.expired} closed as abandoned`);
+    // eslint-disable-next-line global-require
+    const deliveries = await require('./partnerEarnings.service').reconcilePending();
+    if (deliveries.confirmed || deliveries.expired) logger.info(`[partner-cron] delivery payments: ${deliveries.confirmed} confirmed, ${deliveries.expired} closed as abandoned`);
   } catch (error) {
     logger.error(`[partner-cron] payment reconcile failed: ${error.message}`);
   } finally {

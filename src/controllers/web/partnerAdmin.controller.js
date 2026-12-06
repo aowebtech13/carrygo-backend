@@ -7,6 +7,7 @@ const common = require('../../services/partnerCommon.service');
 const enforcement = require('../../services/partnerEnforcement.service');
 const migration = require('../../services/partnerMigration.service');
 const delivery = require('../../services/partnerDelivery.service');
+const earnings = require('../../services/partnerEarnings.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 
@@ -64,7 +65,14 @@ const sendClaimInvites = catchAsync(async (req, res) => {
   respond(res, result.sent ? `Sent ${result.sent} invite${result.sent === 1 ? '' : 's'}` : 'Everyone in this batch has already been invited', result);
 });
 
+// Phase 4: refunds, partner balances and payouts
+const refundDelivery = catchAsync(async (req, res) => respond(res, 'Refund sent', await delivery.adminRefund(req.user, req.params.requestId, req.body)));
+const listBalances = catchAsync(async (req, res) => respond(res, 'Balances', await earnings.listBalances(req.query)));
+const partnerLedger = catchAsync(async (req, res) => { res.set('Cache-Control', 'no-store'); respond(res, 'Ledger', await earnings.partnerLedgerForAdmin(req.params.partnerId, req.query)); });
+const recordPayout = catchAsync(async (req, res) => respond(res, 'Payout recorded', { payout: await earnings.recordPayout(req.user, req.params.partnerId, req.body) }, httpStatus.CREATED));
+
 module.exports = {
+  refundDelivery, listBalances, partnerLedger, recordPayout,
   listDeliveries, getDelivery, postDeliveryMessage, cancelDelivery,
   lookup, reissueCode, listReports, reportCount, updateReport,
   previewMigration, importMigration, listBatches, getBatch, sendClaimInvites,

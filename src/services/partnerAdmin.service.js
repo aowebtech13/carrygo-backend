@@ -474,8 +474,9 @@ const updateSettings = async (body, adminUser) => {
   const settings = await common.getSettings();
   if (body.requiredDocuments) settings.requiredDocuments = body.requiredDocuments;
   if (body.commissionRate !== undefined) settings.commissionRate = Number(body.commissionRate);
+  if (body.cashJobFee !== undefined) settings.cashJobFee = Math.round(Number(body.cashJobFee));
   await settings.save();
-  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'settings.updated', targetType: 'settings', meta: { requiredDocuments: (body.requiredDocuments || []).map((d) => d.type), commissionRate: body.commissionRate } });
+  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'settings.updated', targetType: 'settings', meta: { requiredDocuments: (body.requiredDocuments || []).map((d) => d.type), commissionRate: body.commissionRate, cashJobFee: body.cashJobFee } });
   return settings;
 };
 

@@ -155,6 +155,32 @@ const paystack = {
     });
     return data.data;
   },
+  /** Refunds a transaction in full, or part of it (amountNaira). */
+  async refund(reference, amountNaira) {
+    const body = { transaction: reference };
+    if (amountNaira != null) body.amount = Math.round(amountNaira * 100);
+    const { data } = await axios.post('https://api.paystack.co/refund', body, {
+      headers: { Authorization: `Bearer ${paystackSecret()}` },
+      timeout: 20000,
+    });
+    return data.data;
+  },
+  /** Nigerian banks: [{ name, code }]. */
+  async listBanks() {
+    const { data } = await axios.get('https://api.paystack.co/bank?country=nigeria&perPage=200', {
+      headers: { Authorization: `Bearer ${paystackSecret()}` },
+      timeout: 20000,
+    });
+    return (data.data || []).filter((b) => b.active !== false).map((b) => ({ name: b.name, code: b.code }));
+  },
+  /** The account holder's name for a bank account, or throws if it doesn't exist. */
+  async resolveAccount(accountNumber, bankCode) {
+    const { data } = await axios.get(
+      `https://api.paystack.co/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`,
+      { headers: { Authorization: `Bearer ${paystackSecret()}` }, timeout: 20000 }
+    );
+    return data.data; // { account_number, account_name }
+  },
   /** True when the x-paystack-signature header matches HMAC-SHA512(rawBody, secret). */
   isValidSignature(rawBody, signature) {
     const secret = paystackSecret();

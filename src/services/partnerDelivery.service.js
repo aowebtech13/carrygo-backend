@@ -17,6 +17,7 @@ const {
 } = require('../models');
 const common = require('./partnerCommon.service');
 const enforcement = require('./partnerEnforcement.service');
+const earnings = require('./partnerEarnings.service');
 
 // required lazily: otp.service sets up SMS clients that need production env vars
 // eslint-disable-next-line global-require
@@ -106,13 +107,17 @@ const presentJob = async (job, role) => {
     rating: job.rating && job.rating.score ? job.rating : null,
     cancelReason: job.cancelReason,
     paymentMethod: job.paymentMethod,
+    paymentStatus: job.paymentStatus,
     createdAt: job.createdAt,
     rider: null,
   };
   if (role !== 'customer') {
     out.commissionRate = job.commissionRate;
     out.commission = job.commission;
+    out.cashFee = job.cashFee || 0;
+    out.partnerShare = earnings.partnerShare(job);
   }
+  if (role === 'carrygo') out.payment = await earnings.paymentSummary(job);
   if (job.riderId) {
     const [user, rider] = await Promise.all([User.findById(job.riderId).select('firstName lastName phone avatar'), Rider.findOne({ userId: job.riderId })]);
     const photo = (user && user.avatar) || (rider && rider.passport) || null;
@@ -255,6 +260,7 @@ const createJob = async (request) => {
   await assertStillBookable(request.assetId);
   const settings = await common.getSettings();
   const rate = Number(settings.commissionRate) || 0;
+  const cashFee = Math.max(0, Math.round(Number(settings.cashJobFee) || 0));
   const price = request.offer.amount;
   const job = await DeliveryJob.create({
     requestId: request.id,
@@ -268,6 +274,7 @@ const createJob = async (request) => {
     agreedPrice: price,
     commissionRate: rate,
     commission: Math.round((price * rate) / 100),
+    cashFee,
     status: 'agreed',
     history: [{ status: 'agreed', at: new Date(), by: 'both' }],
   });
@@ -317,7 +324,7 @@ const customerCancel = async (request) => {
     const job = await DeliveryJob.findById(request.jobId);
     if (!job || !['agreed', 'accepted'].includes(job.status)) throw new ApiError(httpStatus.BAD_REQUEST, 'The rider has already picked this up, so it can’t be cancelled here. Message the partner instead.');
     // eslint-disable-next-line no-use-before-define
-    await changeJobStatus(job, { type: 'customer' }, 'cancelled', 'Cancelled by the customer');
+    await changeJobStatus(job, { type: 'customer' }, 'cancelled', 'Cancelled by the customer'); // refunds a paid job
     return presentThread(await DeliveryRequest.findById(request.id), 'customer');
   }
   throw new ApiError(httpStatus.BAD_REQUEST, 'This request is already closed.');
@@ -331,6 +338,25 @@ const rateJob = async (request, score, comment) => {
   await job.save();
   await common.audit({ actorType: 'system', action: 'delivery.rated', targetType: 'job', targetId: job.id, partnerId: job.partnerId, meta: { score, plateNumber: request.plateNumber } });
   return presentThread(request, 'customer');
+};
+
+// ------------------------------------------------------------------ paying through CarryGo (Phase 4)
+
+const jobOf = async (request) => (request.jobId ? DeliveryJob.findById(request.jobId) : null);
+
+/** Starts a Paystack checkout for the agreed price. */
+const customerPay = async (request) => earnings.startPayment(request, await jobOf(request));
+
+/** After checkout: confirm with Paystack, then return the chat. */
+const customerPaymentCheck = async (request, reference) => {
+  await earnings.checkPayment(request, reference);
+  return presentThread(await DeliveryRequest.findById(request.id), 'customer');
+};
+
+/** CarryGo refunds the customer (full or part). */
+const adminRefund = async (adminUser, requestId, body) => {
+  await earnings.adminRefund(adminUser, requestId, body);
+  return presentThread(await DeliveryRequest.findById(requestId), 'carrygo');
 };
 
 // ------------------------------------------------------------------ jobs
@@ -352,6 +378,7 @@ const changeJobStatus = async (job, actor, status, note) => {
   if (!allowed.includes(status)) throw new ApiError(httpStatus.BAD_REQUEST, `This job is ${job.status.replace('_', ' ')}, so it can't be marked ${status.replace('_', ' ')}.`);
   if (actor.type === 'rider' && status === 'cancelled') throw new ApiError(httpStatus.FORBIDDEN, 'Ask the partner to cancel this job.');
   if (status === 'cancelled' && ['partner', 'carrygo'].includes(actor.type) && !note) throw new ApiError(httpStatus.BAD_REQUEST, 'Give a reason for cancelling.');
+  const previousStatus = job.status;
   job.status = status;
   if (status === 'cancelled') job.cancelReason = note;
   job.history.push({ status, at: new Date(), by: actor.type, note });
@@ -367,6 +394,9 @@ const changeJobStatus = async (job, actor, status, note) => {
   if (status === 'delivered') await notifyCustomer(request, 'Your package has been delivered. Rate your delivery:');
   if (status === 'cancelled' && actor.type !== 'customer') await notifyCustomer(request, `Your delivery was cancelled${note ? `: ${note}` : ''}.`);
   if (status === 'cancelled' && actor.type !== 'partner') await notifyPartner(job.partnerId, 'Delivery cancelled', `The delivery for ${request.plateNumber} was cancelled by ${who}.`, request.id);
+  // Phase 4: book the partner's earnings, or refund a paid job cancelled before pickup
+  if (status === 'delivered') await earnings.settleJob(job);
+  if (status === 'cancelled') await earnings.onJobCancelled(job, previousStatus);
   return job;
 };
 
@@ -450,6 +480,8 @@ const presentRiderJob = async (job) => {
     plateNumber: request && request.plateNumber,
     partner: { businessName: businessNameOf(dso), phone: dso && (dso.callPhone || dso.whatsappPhone) },
     history: job.history,
+    // paid: don't collect cash; refunded/other: collect the agreed price in cash
+    paymentStatus: job.paymentStatus,
   };
 };
 
@@ -479,7 +511,7 @@ const summarise = async (requests, unreadFor) => {
       customerName: r.customerName,
       customerPhone: r.customerPhone,
       offer: r.offer && r.offer.amount != null ? r.offer.amount : null,
-      job: job ? { id: job.id, status: job.status, agreedPrice: job.agreedPrice, rating: job.rating && job.rating.score ? job.rating.score : null } : null,
+      job: job ? { id: job.id, status: job.status, agreedPrice: job.agreedPrice, paymentStatus: job.paymentStatus, rating: job.rating && job.rating.score ? job.rating.score : null } : null,
       lastMessage: last ? { body: last.body, senderType: last.senderType, createdAt: last.createdAt } : null,
       lastMessageAt: r.lastMessageAt,
       unread: unreadFor === 'partner' ? r.lastMessageBy !== 'partner' && (!r.partnerReadAt || r.lastMessageAt > r.partnerReadAt) : false,
@@ -557,6 +589,7 @@ const partnerStats = async (partnerId) => {
     ratingAvg: rated.length ? Math.round((rated.reduce((n, j) => n + j.rating.score, 0) / rated.length) * 10) / 10 : null,
     ratingCount: rated.length,
     unread: unreadDocs.filter((r) => r.lastMessageBy !== 'partner' && (!r.partnerReadAt || r.lastMessageAt > r.partnerReadAt)).length,
+    balance: await earnings.balanceOf(pid), // owed to the partner (negative: owes CarryGo)
   };
 };
 
@@ -583,4 +616,7 @@ module.exports = {
   adminCancelJob,
   partnerStats,
   changeJobStatus,
+  customerPay,
+  customerPaymentCheck,
+  adminRefund,
 };

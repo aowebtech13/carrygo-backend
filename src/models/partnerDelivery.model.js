@@ -72,7 +72,8 @@ const jobSchema = mongoose.Schema(
     description: { type: String, trim: true },
     agreedPrice: { type: Number, required: true, min: 0 },
     commissionRate: { type: Number, default: 0 }, // percent, from settings when agreed
-    commission: { type: Number, default: 0 },
+    commission: { type: Number, default: 0 }, // naira CarryGo keeps if paid through CarryGo
+    cashFee: { type: Number, default: 0 }, // naira the partner owes CarryGo if paid in cash
     // agreed (waiting for the partner to confirm and assign a rider) -> accepted -> picked_up -> delivered; or cancelled
     status: { type: String, enum: JOB_STATUSES, default: 'agreed', index: true },
     history: { type: [{ status: String, at: Date, by: String, note: String, _id: false }], default: [] },
@@ -83,7 +84,7 @@ const jobSchema = mongoose.Schema(
       comment: { type: String, trim: true },
       at: { type: Date },
     },
-    // Phase 4 hook: paying through CarryGo. Until then every job is cash to the partner.
+    // Phase 4: cash to the partner (default), or paid through CarryGo (Paystack)
     paymentMethod: { type: String, enum: ['cash', 'carrygo'], default: 'cash' },
     paymentStatus: { type: String, enum: ['not_applicable', 'pending', 'paid', 'refunded'], default: 'not_applicable' },
     paymentId: { type: String, default: null },

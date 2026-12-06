@@ -35,6 +35,9 @@ router.post('/bikes/:code/reports', checkKey, reportLimiter, upload.single('phot
 // scan-to-book: request a delivery, chat with the partner, agree a price (customer has a private link)
 router.post('/bikes/:code/requests/otp', checkKey, codeLimiter, validate(v.deliveryOtp), c.sendDeliveryCode);
 router.post('/bikes/:code/requests', checkKey, codeLimiter, validate(v.createDelivery), c.createDelivery);
+// Phase 4: the customer pays the agreed price through CarryGo (Paystack)
+router.post('/requests/:requestId/pay', checkKey, chatLimiter, validate(v.customerPay), c.customerPay);
+router.post('/requests/:requestId/payment/check', checkKey, chatLimiter, validate(v.customerPaymentCheck), c.customerPaymentCheck);
 router.get('/requests/:requestId', checkKey, chatLimiter, validate(v.customerThread), c.customerThread);
 router.post('/requests/:requestId/messages', checkKey, chatLimiter, validate(v.customerMessage), c.customerMessage);
 router.post('/requests/:requestId/offer', checkKey, chatLimiter, validate(v.customerOffer), c.customerOffer);
@@ -72,6 +75,10 @@ router.post('/me/cac', ...write, upload.single('file'), c.uploadCac);
 router.get('/me/activity', ...read, validate(v.activity), c.getActivity);
 router.get('/me/licence.pdf', ...read, c.downloadLicence);
 router.post('/me/leaving', ...write, validate(v.leaving), c.markLeaving);
+// Phase 4: delivery earnings and the bank account CarryGo pays them into
+router.get('/earnings', ...read, validate(v.earnings), c.getEarnings);
+router.get('/banks', ...read, c.listBanks);
+router.put('/earnings/bank', ...write, validate(v.saveBank), c.saveBank);
 router.delete('/me/leaving', ...write, c.cancelLeaving);
 
 // delivery chat (scan-to-book)
