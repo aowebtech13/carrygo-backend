@@ -56,7 +56,7 @@ const partnerSettingSchema = mongoose.Schema(
         { type: 'roadworthiness', label: 'Roadworthiness certificate' },
       ],
     },
-    commissionRate: { type: Number, default: 0 }, // Phase 3+
+    commissionRate: { type: Number, default: 0, min: 0, max: 100 }, // percent of each scan-to-book job (0 until payments run through CarryGo)
   },
   { timestamps: true }
 );
@@ -82,7 +82,8 @@ const approvalSchema = mongoose.Schema(
     // asset: new asset with its documents; documents: documents re-uploaded after approval;
     // asset_change: plate/chassis/engine edit on an approved asset; removal: remove an asset;
     // rider_removal: remove a rider from the partner
-    type: { type: String, enum: ['asset', 'documents', 'asset_change', 'removal', 'rider_removal', 'transfer'], required: true },
+    // transfer: bike sold (removed, or moved to a new owner's account); leaving: not renewing (one bike or the whole partner)
+    type: { type: String, enum: ['asset', 'documents', 'asset_change', 'removal', 'rider_removal', 'transfer', 'leaving'], required: true },
     targetId: { type: String, required: true, index: true },
     partnerId: { type: String, required: true, index: true },
     requestedBy: { type: String },

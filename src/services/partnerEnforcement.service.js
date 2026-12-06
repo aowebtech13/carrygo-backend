@@ -56,15 +56,6 @@ const currentRider = async (asset) => {
   };
 };
 
-/** Phone in WhatsApp's international form (08031234567 -> 2348031234567), or null. */
-const whatsappNumber = (phone) => {
-  const digits = String(phone || '').replace(/\D/g, '');
-  if (digits.startsWith('234') && digits.length === 13) return digits;
-  if (digits.startsWith('0') && digits.length === 11) return `234${digits.slice(1)}`;
-  if (/^[789]\d{9}$/.test(digits)) return `234${digits}`;
-  return digits.length >= 10 ? digits : null;
-};
-
 const businessNameOf = (dso) => (dso && (dso.businessName || dso.companyName)) || 'CarryGo partner';
 
 const findByCode = async (code) => {
@@ -105,16 +96,7 @@ const getPublicBike = async (rawCode) => {
     validTo: null,
   };
   if (state === 'removed' || state === 'transferred') return out; // no current owner to show
-  out.partner = { businessName: businessNameOf(dso), photo: (dso && dso.photo) || null, whatsapp: null };
-  // bookings go to the bike's owner on WhatsApp (never the rider), and only while it's active
-  if (state === 'active') {
-    let phone = dso && (dso.whatsappPhone || dso.callPhone);
-    if (!phone) {
-      const owner = await User.findById(asset.partnerId).select('phone');
-      phone = owner && owner.phone;
-    }
-    out.partner.whatsapp = whatsappNumber(phone);
-  }
+  out.partner = { businessName: businessNameOf(dso), photo: (dso && dso.photo) || null };
   out.validTo = asset.termExpiry || null;
   if (state === 'active') {
     const r = await currentRider(asset);
@@ -312,7 +294,6 @@ const openReportCount = () => BikeReport.countDocuments({ status: 'open' });
 
 module.exports = {
   normaliseCode,
-  whatsappNumber,
   publicState,
   getPublicBike,
   createReport,

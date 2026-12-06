@@ -98,7 +98,6 @@ describe('public bike page', () => {
     expect(page.plateNumber).toBe(asset.plateNumber);
     expect(page.partner.businessName).toMatch(/Bolu Logistics/);
     expect(page.rider).toEqual({ firstName: 'Tunde', photo: null, verified: true });
-    expect(page.partner.whatsapp).toMatch(/^2348050000\d{3}$/); // the partner's WhatsApp, international form
     const text = JSON.stringify(page);
     expect(text).not.toMatch(/Bakare/);
     expect(text).not.toMatch(/08099990000/);
@@ -114,7 +113,6 @@ describe('public bike page', () => {
     let page = await enforcement.getPublicBike(asset.shortCode);
     expect(page.state).toBe('expired');
     expect(page.bookable).toBe(false);
-    expect(page.partner.whatsapp).toBeNull();
 
     await PartnerAsset.updateOne({ _id: asset.id }, { $set: { termExpiry: new Date(Date.now() + 86400000), locked: true } });
     page = await enforcement.getPublicBike(asset.shortCode);
@@ -126,13 +124,6 @@ describe('public bike page', () => {
     expect(page.state).toBe('removed');
     expect(page.partner).toBeNull();
     expect(page.rider).toBeNull();
-  });
-
-  test('WhatsApp numbers are put in international form', () => {
-    expect(enforcement.whatsappNumber('0803 111 2222')).toBe('2348031112222');
-    expect(enforcement.whatsappNumber('+2348031112222')).toBe('2348031112222');
-    expect(enforcement.whatsappNumber('8031112222')).toBe('2348031112222');
-    expect(enforcement.whatsappNumber('')).toBeNull();
   });
 
   test('unknown codes are reported as possibly fake', async () => {

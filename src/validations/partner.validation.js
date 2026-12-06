@@ -105,14 +105,22 @@ const activity = { query: Joi.object().keys({ page: Joi.number().integer().min(1
 const listApprovals = {
   query: Joi.object().keys({
     status: Joi.string().valid('pending', 'approved', 'declined', 'cancelled', 'all'),
-    type: Joi.string().valid('asset', 'documents', 'asset_change', 'removal', 'rider_removal', 'transfer'),
+    type: Joi.string().valid('asset', 'documents', 'asset_change', 'removal', 'rider_removal', 'transfer', 'leaving'),
     page: Joi.number().integer().min(1),
     limit: Joi.number().integer().min(1).max(100),
   }),
 };
 const decide = {
   params: id('requestId'),
-  body: Joi.object().keys({ decision: Joi.string().valid('approve', 'decline').required(), reason: Joi.string().trim().max(500).allow('') }),
+  body: Joi.object().keys({
+    decision: Joi.string().valid('approve', 'decline').required(),
+    reason: Joi.string().trim().max(500).allow(''),
+    // bike sold (transfer requests)
+    outcome: Joi.string().valid('remove', 'transfer'),
+    toPartnerId: Joi.string().custom(objectId),
+    toPartnerEmail: Joi.string().email().allow(''),
+    reissueCode: Joi.boolean(),
+  }),
 };
 const listPartners = {
   query: Joi.object().keys({
@@ -137,7 +145,8 @@ const updateSettings = {
       .items(Joi.object().keys({ type: Joi.string().trim().pattern(/^[a-z0-9_]+$/).max(60).required(), label: Joi.string().trim().max(120).required() }))
       .min(1)
       .unique('type'),
-  }),
+    commissionRate: Joi.number().min(0).max(100),
+  }).min(1),
 };
 const verifyLicence = { params: Joi.object().keys({ token: Joi.string().hex().max(80).required() }) };
 
@@ -191,7 +200,68 @@ const claimInvites = {
 const claimPreview = { params: Joi.object().keys({ token: Joi.string().max(600).required() }) };
 const claimAccount = { body: Joi.object().keys({ token: Joi.string().max(600).required(), password: Joi.string().required().custom(password) }) };
 
+// ---------------------------------------------------------------- Phase 3: scan-to-book chat and jobs, sold bikes, leaving
+
+const money = Joi.number().integer().min(100).max(10000000).messages({ 'number.min': 'Offer at least ₦100', 'number.max': 'That price is too high' });
+const otpCode = Joi.alternatives().try(Joi.string().trim().max(10), Joi.number());
+const deliveryOtp = { params: bikeCode, body: Joi.object().keys({ phone: phone.required() }) };
+const createDelivery = {
+  params: bikeCode,
+  body: Joi.object().keys({
+    phone: phone.required(),
+    otp: otpCode.required(),
+    name: Joi.string().trim().max(80).allow(''),
+    pickup: Joi.string().trim().min(3).max(300).required(),
+    dropoff: Joi.string().trim().min(3).max(300).required(),
+    description: Joi.string().trim().min(3).max(1000).required(),
+  }),
+};
+const deliveryToken = Joi.string().hex().length(48).required();
+const customerThread = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }) };
+const customerMessage = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ body: Joi.string().trim().min(1).max(2000).required() }) };
+const customerOffer = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ amount: money.required() }) };
+const customerRate = {
+  params: id('requestId'),
+  query: Joi.object().keys({ t: deliveryToken }),
+  body: Joi.object().keys({ score: Joi.number().integer().min(1).max(5).required(), comment: Joi.string().trim().max(1000).allow('') }),
+};
+const threadOnly = { params: id('requestId') };
+const threadMessage = { params: id('requestId'), body: Joi.object().keys({ body: Joi.string().trim().min(1).max(2000).required() }) };
+const threadOffer = { params: id('requestId'), body: Joi.object().keys({ amount: money.required() }) };
+const threadDecline = { params: id('requestId'), body: Joi.object().keys({ reason: Joi.string().trim().max(500).allow('') }) };
+const threadCancel = { params: id('requestId'), body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }) };
+const listDeliveries = {
+  query: Joi.object().keys({
+    view: Joi.string().valid('active', 'open', 'jobs', 'closed', 'all'),
+    search: Joi.string().trim().max(60).allow(''),
+    partnerId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+  }),
+};
+const confirmJob = { params: id('jobId'), body: Joi.object().keys({ riderId: Joi.string().custom(objectId).allow(null, '') }) };
+const jobStatus = {
+  params: id('jobId'),
+  body: Joi.object().keys({ status: Joi.string().valid('picked_up', 'delivered', 'cancelled').required(), note: Joi.string().trim().max(500).allow('') }),
+};
+const riderJob = { params: id('jobId'), query: Joi.object().keys({ t: deliveryToken }) };
+const riderJobStatus = { params: id('jobId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ status: Joi.string().valid('picked_up', 'delivered').required() }) };
+const reportSold = {
+  params: id('assetId'),
+  body: Joi.object().keys({
+    note: Joi.string().trim().max(500).allow(''),
+    newOwnerName: Joi.string().trim().max(120).allow(''),
+    newOwnerPhone: phone.allow(''),
+    newOwnerEmail: Joi.string().email().allow(''),
+  }),
+};
+const notRenewing = { params: id('assetId'), body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
+const leaving = { body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
+
 module.exports = {
+  deliveryOtp, createDelivery, customerThread, customerMessage, customerOffer, customerRate,
+  threadOnly, threadMessage, threadOffer, threadDecline, threadCancel, listDeliveries, confirmJob, jobStatus, riderJob, riderJobStatus,
+  reportSold, notRenewing, leaving,
   register, verifyEmail, login, loginLink, consumeLink, setPassword, updateProfile, initializePayment, paymentRef,
   createAsset, updateAsset, assetOnly, assetDocument, assetActive, assetRemoval, assignRider, listAssets,
   inviteRider, riderOnly, riderActive, riderRemoval, activity,

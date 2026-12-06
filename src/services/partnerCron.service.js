@@ -33,6 +33,7 @@ const runExpiryAlerts = async (now = new Date()) => {
   const assets = await PartnerAsset.find({
     approvedAt: { $ne: null },
     status: { $nin: ['removed', 'transferred'] },
+    notRenewing: { $ne: true }, // leaving: no renewal reminders
     termExpiry: { $lte: horizon },
   });
 

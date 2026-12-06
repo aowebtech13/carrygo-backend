@@ -8,6 +8,7 @@ const licenceService = require('../../services/partnerLicence.service');
 const common = require('../../services/partnerCommon.service');
 const enforcement = require('../../services/partnerEnforcement.service');
 const migration = require('../../services/partnerMigration.service');
+const delivery = require('../../services/partnerDelivery.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 const pid = (req) => req.partner.id;
@@ -25,6 +26,39 @@ const getPublicBike = catchAsync(async (req, res) => {
   respond(res, 'Bike checked', await enforcement.getPublicBike(req.params.code));
 });
 const reportBike = catchAsync(async (req, res) => respond(res, 'Thanks. CarryGo will look into this.', await enforcement.createReport(req.params.code, req.body, req.file), httpStatus.CREATED));
+// ---------------------------------------------------------------- scan-to-book (customer, no account)
+const noStore = (res) => res.set('Cache-Control', 'no-store');
+const sendDeliveryCode = catchAsync(async (req, res) => respond(res, 'Code sent', await delivery.sendRequestCode(req.params.code, req.body.phone)));
+const createDelivery = catchAsync(async (req, res) => respond(res, 'Request sent', await delivery.createRequest(req.params.code, req.body), httpStatus.CREATED));
+const customerRequest = (req) => delivery.loadForCustomer(req.params.requestId, req.query.t);
+const customerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await customerRequest(req), 'customer')); });
+const customerMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await customerRequest(req), 'customer', null, req.body.body)));
+const customerOffer = catchAsync(async (req, res) => respond(res, 'Offer sent', await delivery.makeOffer(await customerRequest(req), 'customer', null, req.body.amount)));
+const customerAgree = catchAsync(async (req, res) => respond(res, 'Agreed', await delivery.agree(await customerRequest(req), 'customer', null)));
+const customerCancel = catchAsync(async (req, res) => respond(res, 'Cancelled', await delivery.customerCancel(await customerRequest(req))));
+const customerRate = catchAsync(async (req, res) => respond(res, 'Thanks for rating', await delivery.rateJob(await customerRequest(req), req.body.score, req.body.comment)));
+// rider's private job link
+const riderJob = catchAsync(async (req, res) => { noStore(res); respond(res, 'Job', await delivery.riderView(req.params.jobId, req.query.t)); });
+const riderJobStatus = catchAsync(async (req, res) => respond(res, 'Updated', await delivery.riderStatus(req.params.jobId, req.query.t, req.body.status)));
+
+// ---------------------------------------------------------------- partner: delivery chat
+const listDeliveries = catchAsync(async (req, res) => respond(res, 'Chats', await delivery.listForPartner(pid(req), req.query)));
+const partnerRequest = (req) => delivery.loadForPartner(pid(req), req.params.requestId);
+const partnerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await partnerRequest(req), 'partner')); });
+const partnerMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await partnerRequest(req), 'partner', pid(req), req.body.body)));
+const partnerOffer = catchAsync(async (req, res) => respond(res, 'Offer sent', await delivery.makeOffer(await partnerRequest(req), 'partner', pid(req), req.body.amount)));
+const partnerAgree = catchAsync(async (req, res) => respond(res, 'Agreed', await delivery.agree(await partnerRequest(req), 'partner', pid(req))));
+const partnerDecline = catchAsync(async (req, res) => respond(res, 'Declined', await delivery.declineRequest(pid(req), req.params.requestId, req.body.reason)));
+const confirmJob = catchAsync(async (req, res) => respond(res, 'Job confirmed', await delivery.confirmJob(pid(req), req.params.jobId, req.body.riderId || null)));
+const partnerJobStatus = catchAsync(async (req, res) => respond(res, 'Job updated', await delivery.partnerJobStatus(pid(req), req.params.jobId, req.body.status, req.body.note)));
+const deliveryStats = catchAsync(async (req, res) => respond(res, 'Delivery stats', await delivery.partnerStats(pid(req))));
+
+// ---------------------------------------------------------------- sold bikes, not renewing, leaving
+const reportSold = catchAsync(async (req, res) => respond(res, 'Sent to CarryGo', { asset: await assetService.reportSold(pid(req), req.params.assetId, req.body) }));
+const notRenewing = catchAsync(async (req, res) => respond(res, 'Sent to CarryGo', { asset: await assetService.markNotRenewing(pid(req), req.params.assetId, req.body.note) }));
+const markLeaving = catchAsync(async (req, res) => respond(res, 'Sent to CarryGo', { profile: await partnerService.markLeaving(pid(req), req.body.note) }));
+const cancelLeaving = catchAsync(async (req, res) => respond(res, 'You’re staying with CarryGo', { profile: await partnerService.cancelLeaving(pid(req)) }));
+
 const previewClaim = catchAsync(async (req, res) => respond(res, 'Invite checked', await migration.previewClaim(req.params.token)));
 const claimAccount = catchAsync(async (req, res) => respond(res, 'Account claimed', await migration.claimAccount(req.body.token, req.body.password)));
 
@@ -95,6 +129,10 @@ const downloadLicence = catchAsync(async (req, res) => {
 });
 
 module.exports = {
+  sendDeliveryCode, createDelivery, customerThread, customerMessage, customerOffer, customerAgree, customerCancel, customerRate,
+  riderJob, riderJobStatus,
+  listDeliveries, partnerThread, partnerMessage, partnerOffer, partnerAgree, partnerDecline, confirmJob, partnerJobStatus, deliveryStats,
+  reportSold, notRenewing, markLeaving, cancelLeaving,
   getPublicBike, reportBike, previewClaim, claimAccount,
   getPrices, verifyLicence,
   verifyEmail, register, login, requestLoginLink, consumeLoginLink, setPassword,

@@ -17,6 +17,7 @@ const tokenService = require('./token.service');
 const { checkUniqueId } = require('./extras.service');
 const common = require('./partnerCommon.service');
 const licenceService = require('./partnerLicence.service');
+const deliveryService = require('./partnerDelivery.service');
 
 const LOGIN_LINK_HOURS = 24;
 
@@ -234,12 +235,14 @@ const profileOf = (user, dso) => ({
   partnerStatus: dso.partnerStatus,
   lockedReason: dso.lockedReason,
   partnershipStart: dso.partnershipStart,
+  notRenewing: !!dso.notRenewing,
+  leavingAcceptedAt: dso.leavingAcceptedAt || null,
 });
 
 const getDashboard = async (partnerId) => {
   const { user, dso } = await common.getPartner(partnerId);
   const pid = String(partnerId);
-  const [assets, slots, riders, settings, licence, prices, pendingRequests] = await Promise.all([
+  const [assets, slots, riders, settings, licence, prices, pendingRequests, deliveries] = await Promise.all([
     PartnerAsset.find({ partnerId: pid, status: { $nin: ['removed', 'transferred'] } }).sort({ createdAt: 1 }),
     AssetSlot.find({ partnerId: pid }),
     getRiders(pid),
@@ -247,6 +250,7 @@ const getDashboard = async (partnerId) => {
     licenceService.getLicenceSummary(pid),
     common.getPrices(),
     ApprovalRequest.find({ partnerId: pid, status: 'pending' }).select('type targetId createdAt'),
+    deliveryService.partnerStats(pid),
   ]);
   const now = new Date();
 
@@ -311,6 +315,7 @@ const getDashboard = async (partnerId) => {
     pendingRequests,
     prices: prices.map((p) => ({ assetType: p.assetType, label: p.label, registrationFee: p.registrationFee, brandingFee: p.brandingFee, renewalFee: p.renewalFee, rebrandingFee: p.rebrandingFee, available: p.isPriced() })),
     requiredDocuments: settings.requiredDocuments,
+    deliveries, // scan-to-book: requests, jobs, ratings, unread chats
   };
 };
 
@@ -398,6 +403,36 @@ const linkRiderToPartner = async (riderUserId, partnerId, contact = {}) => {
   return true;
 };
 
+// ------------------------------------------------------------------ leaving (P18)
+
+/** The partner won't renew any bike and is leaving CarryGo. CarryGo schedules de-branding. */
+const markLeaving = async (partnerId, note) => {
+  const { dso } = await common.getPartner(partnerId);
+  const pid = String(partnerId);
+  if (dso.notRenewing) throw new ApiError(httpStatus.BAD_REQUEST, 'You’ve already told CarryGo you’re leaving');
+  await ApprovalRequest.create({ type: 'leaving', targetId: pid, partnerId: pid, requestedBy: pid, note, payload: { scope: 'partner' } });
+  dso.notRenewing = true;
+  await dso.save();
+  await PartnerAsset.updateMany({ partnerId: pid, status: { $nin: ['removed', 'transferred'] } }, { $set: { notRenewing: true } });
+  await common.audit({ actorId: pid, actorType: 'partner', action: 'partner.leaving', targetType: 'partner', targetId: pid, partnerId: pid, meta: { note } });
+  return profileOf((await common.getPartner(partnerId)).user, dso);
+};
+
+/** Changed their mind before CarryGo acted on it. */
+const cancelLeaving = async (partnerId) => {
+  const { user, dso } = await common.getPartner(partnerId);
+  const pid = String(partnerId);
+  const pending = await ApprovalRequest.findOne({ type: 'leaving', partnerId: pid, targetId: pid, status: 'pending' });
+  if (!pending) throw new ApiError(httpStatus.BAD_REQUEST, dso.leavingAcceptedAt ? 'CarryGo has already scheduled de-branding. Contact CarryGo to stay.' : 'You haven’t said you’re leaving');
+  pending.status = 'cancelled';
+  await pending.save();
+  dso.notRenewing = false;
+  await dso.save();
+  await PartnerAsset.updateMany({ partnerId: pid, debrandingScheduled: { $ne: true } }, { $set: { notRenewing: false } });
+  await common.audit({ actorId: pid, actorType: 'partner', action: 'partner.leaving_cancelled', targetType: 'partner', targetId: pid, partnerId: pid });
+  return profileOf(user, dso);
+};
+
 // ------------------------------------------------------------------ activity
 
 const getActivity = (partnerId, { page = 1, limit = 30 } = {}) =>
@@ -425,4 +460,6 @@ module.exports = {
   getActivity,
   getPayments,
   profileOf,
+  markLeaving,
+  cancelLeaving,
 };

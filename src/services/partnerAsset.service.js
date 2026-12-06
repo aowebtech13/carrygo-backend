@@ -207,6 +207,40 @@ const requestRemoval = async (partnerId, assetId, note) => {
   return presentAsset(asset);
 };
 
+/**
+ * P17: the partner reports a bike sold. CarryGo then removes it, or moves it
+ * (and its QR) to the new owner's partner account.
+ */
+const reportSold = async (partnerId, assetId, { note, newOwnerName, newOwnerPhone, newOwnerEmail } = {}) => {
+  const pid = String(partnerId);
+  const asset = await findOwnAsset(pid, assetId);
+  if (!asset.approvedAt) throw new ApiError(httpStatus.BAD_REQUEST, 'This bike isn’t approved yet. Request its removal instead.');
+  if (['removed', 'transferred', 'transfer_pending'].includes(asset.status)) throw new ApiError(httpStatus.BAD_REQUEST, 'This bike has already been reported or removed');
+  await ApprovalRequest.updateMany({ targetId: asset.id, type: { $in: ['removal', 'leaving'] }, status: 'pending' }, { $set: { status: 'cancelled' } });
+  const previousStatus = asset.status === 'removal_requested' ? 'active' : asset.status;
+  await ApprovalRequest.create({
+    type: 'transfer', targetId: asset.id, partnerId: pid, requestedBy: pid, note,
+    payload: { previousStatus, newOwner: { name: newOwnerName || undefined, phone: newOwnerPhone || undefined, email: newOwnerEmail ? String(newOwnerEmail).toLowerCase() : undefined } },
+  });
+  asset.status = 'transfer_pending';
+  await asset.save();
+  await common.audit({ actorId: pid, actorType: 'partner', action: 'asset.sold_reported', targetType: 'asset', targetId: asset.id, partnerId: pid, meta: { note, plateNumber: asset.plateNumber, newOwnerEmail } });
+  return presentAsset(asset);
+};
+
+/** P18: the partner won't renew this bike. CarryGo then schedules de-branding. */
+const markNotRenewing = async (partnerId, assetId, note) => {
+  const pid = String(partnerId);
+  const asset = await findOwnAsset(pid, assetId);
+  if (!asset.approvedAt || ['removed', 'transferred', 'transfer_pending'].includes(asset.status)) throw new ApiError(httpStatus.BAD_REQUEST, 'Only approved bikes on your fleet can be marked as not renewing');
+  if (asset.notRenewing) throw new ApiError(httpStatus.BAD_REQUEST, 'You’ve already told CarryGo you won’t renew this bike');
+  await ApprovalRequest.create({ type: 'leaving', targetId: asset.id, partnerId: pid, requestedBy: pid, note, payload: { scope: 'asset' } });
+  asset.notRenewing = true;
+  await asset.save();
+  await common.audit({ actorId: pid, actorType: 'partner', action: 'asset.not_renewing', targetType: 'asset', targetId: asset.id, partnerId: pid, meta: { note, plateNumber: asset.plateNumber } });
+  return presentAsset(asset);
+};
+
 /** Assign (or clear, with riderId null) the rider on a bike. One bike per rider. */
 const assignRider = async (partnerId, assetId, riderUserId) => {
   const pid = String(partnerId);
@@ -247,6 +281,8 @@ module.exports = {
   updateAsset,
   setActive,
   requestRemoval,
+  reportSold,
+  markNotRenewing,
   assignRider,
   assertNoDuplicate,
   presentAsset,

@@ -6,7 +6,7 @@
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
 const {
-  User, DSO, Rider, PartnerAsset, PartnerPayment, AssetSlot, AssetPrice, ApprovalRequest, PartnerAuditLog,
+  User, DSO, Rider, PartnerAsset, PartnerPayment, AssetSlot, AssetPrice, ApprovalRequest, PartnerAuditLog, DeliveryRequest,
 } = require('../models');
 const common = require('./partnerCommon.service');
 const licenceService = require('./partnerLicence.service');
@@ -17,7 +17,16 @@ const DAY = 86400000;
 
 // ------------------------------------------------------------------ approvals
 
+const isPartnerLevel = (request) => request.type === 'leaving' && request.payload && request.payload.scope === 'partner';
+
 const describeTarget = async (request) => {
+  if (isPartnerLevel(request)) {
+    const [dso, bikes] = await Promise.all([
+      DSO.findOne({ userId: request.targetId }),
+      PartnerAsset.countDocuments({ partnerId: request.targetId, status: { $nin: ['removed', 'transferred'] } }),
+    ]);
+    return { kind: 'partner', id: request.targetId, name: dso && (dso.businessName || dso.companyName), bikes };
+  }
   if (request.type === 'rider_removal') {
     const user = await User.findById(request.targetId).select('firstName lastName phone email avatar');
     return user ? { kind: 'rider', id: user.id, name: `${user.firstName || ''} ${user.lastName || ''}`.trim(), phone: user.phone, photo: user.avatar } : null;
@@ -78,7 +87,35 @@ const approveAsset = async (asset) => {
  * Approve or decline a request.
  * @param {'approve'|'decline'} decision
  */
-const decide = async (requestId, adminUser, decision, reason) => {
+/** Finds the partner a sold bike moves to: by id, or by the email the seller gave. */
+const findTransferTarget = async (request, { toPartnerId, toPartnerEmail } = {}) => {
+  let user = null;
+  if (toPartnerId) user = await User.findById(toPartnerId);
+  else {
+    const email = String(toPartnerEmail || (request.payload && request.payload.newOwner && request.payload.newOwner.email) || '').trim().toLowerCase();
+    if (email) user = await User.findOne({ email });
+  }
+  const dso = user && user.userType === 'dso' ? await DSO.findOne({ userId: user.id }) : null;
+  if (!dso || !dso.registrationStatus) throw new ApiError(httpStatus.BAD_REQUEST, 'The new owner needs a CarryGo partner account first. Ask them to register, then approve the transfer.');
+  if (dso.partnerStatus === 'removed') throw new ApiError(httpStatus.BAD_REQUEST, 'The new owner’s partnership has been removed');
+  if (user.id === request.partnerId) throw new ApiError(httpStatus.BAD_REQUEST, 'The new owner must be a different partner');
+  return { user, dso };
+};
+
+const unassignRider = async (asset) => {
+  if (asset.assignedRiderId) await Rider.updateOne({ userId: asset.assignedRiderId }, { $set: { assignedAssetId: null } });
+  asset.assignedRiderId = null;
+};
+
+/** Open (not yet agreed) delivery chats can't continue once a bike leaves its owner. */
+const closeOpenDeliveries = (assetId, reason) => DeliveryRequest.updateMany({ assetId: String(assetId), status: 'open' }, { $set: { status: 'cancelled', closedReason: reason } });
+
+/**
+ * Approve or decline a request.
+ * @param {'approve'|'decline'} decision
+ * @param {object} [options] transfer: { outcome: 'remove'|'transfer', toPartnerId, toPartnerEmail, reissueCode }
+ */
+const decide = async (requestId, adminUser, decision, reason, options = {}) => {
   const request = await ApprovalRequest.findById(requestId);
   if (!request) throw new ApiError(httpStatus.NOT_FOUND, 'Request not found');
   if (request.status !== 'pending') throw new ApiError(httpStatus.BAD_REQUEST, `This request was already ${request.status}`);
@@ -86,7 +123,7 @@ const decide = async (requestId, adminUser, decision, reason) => {
   const approve = decision === 'approve';
   const { partnerId } = request;
   let asset = null;
-  if (request.type !== 'rider_removal') {
+  if (request.type !== 'rider_removal' && !isPartnerLevel(request)) {
     asset = await PartnerAsset.findById(request.targetId);
     if (!asset) throw new ApiError(httpStatus.NOT_FOUND, 'Bike not found');
   }
@@ -148,8 +185,72 @@ const decide = async (requestId, adminUser, decision, reason) => {
       }
       message = approve ? 'The rider has been removed from your fleet.' : `Your request to remove a rider was declined: ${reason}.`;
       break;
+    case 'transfer': {
+      // P17: bike sold
+      if (!approve) {
+        asset.status = (request.payload && request.payload.previousStatus) || 'active';
+        await asset.save();
+        message = `Your report that ${plate} was sold was declined: ${reason}.`;
+        break;
+      }
+      if (options.outcome === 'transfer') {
+        const target = await findTransferTarget(request, options);
+        const oldCode = asset.shortCode;
+        await unassignRider(asset);
+        asset.partnerId = target.user.id;
+        asset.status = 'active';
+        asset.slotId = undefined;
+        asset.notRenewing = false;
+        asset.debrandingScheduled = false;
+        if (options.reissueCode && oldCode) {
+          asset.retiredCodes.push({ code: oldCode, retiredAt: new Date(), retiredBy: adminUser.id, reason: 'Rebranded for the new owner' });
+          asset.shortCode = await common.newShortCode();
+        }
+        await asset.save();
+        await closeOpenDeliveries(asset.id, 'The bike changed owner');
+        await Promise.all([licenceService.syncLicence(partnerId, 'asset_transferred_out'), licenceService.syncLicence(target.user.id, 'asset_transferred_in')]);
+        request.payload = { ...(request.payload || {}), outcome: 'transfer', toPartnerId: target.user.id, codeReissued: !!options.reissueCode, oldCode, newCode: asset.shortCode };
+        await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'asset.transferred_in', targetType: 'asset', targetId: asset.id, partnerId: target.user.id, meta: { plateNumber: plate, fromPartnerId: partnerId } });
+        await notifyPartner(target.user.id, 'A bike was moved to your account', `${plate} is now on your CarryGo fleet${options.reissueCode ? ` with a new sticker code, ${asset.shortCode}` : ''}. Assign a rider from your dashboard.`);
+        message = `${plate} has been moved to its new owner's CarryGo account.`;
+      } else {
+        asset.status = 'removed';
+        await unassignRider(asset);
+        await asset.save();
+        await closeOpenDeliveries(asset.id, 'The bike was removed from CarryGo');
+        await licenceService.syncLicence(partnerId, 'asset_sold_removed');
+        request.payload = { ...(request.payload || {}), outcome: 'remove' };
+        message = `${plate} has been removed from your fleet as sold. CarryGo will arrange removing its branding.`;
+      }
+      break;
+    }
+    case 'leaving': {
+      // P18: not renewing, for one bike or the whole partner
+      if (isPartnerLevel(request)) {
+        const dso = await DSO.findOne({ userId: partnerId });
+        if (approve) {
+          dso.leavingAcceptedAt = new Date();
+          await PartnerAsset.updateMany({ partnerId, status: { $nin: ['removed', 'transferred'] } }, { $set: { debrandingScheduled: true, notRenewing: true } });
+          message = 'CarryGo has scheduled removing the branding from your bikes. We’ll be in touch to arrange it. Thank you for partnering with CarryGo.';
+        } else {
+          dso.notRenewing = false;
+          await PartnerAsset.updateMany({ partnerId, debrandingScheduled: { $ne: true } }, { $set: { notRenewing: false } });
+          message = `CarryGo declined your request to leave: ${reason}.`;
+        }
+        await dso.save();
+      } else if (approve) {
+        asset.debrandingScheduled = true;
+        await asset.save();
+        message = `CarryGo has scheduled removing the branding from ${plate}. We’ll be in touch to arrange it.`;
+      } else {
+        asset.notRenewing = false;
+        await asset.save();
+        message = `CarryGo declined your request not to renew ${plate}: ${reason}.`;
+      }
+      break;
+    }
     default:
-      throw new ApiError(httpStatus.BAD_REQUEST, 'This request type is handled in a later phase');
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Unknown request type');
   }
 
   request.status = approve ? 'approved' : 'declined';
@@ -157,7 +258,7 @@ const decide = async (requestId, adminUser, decision, reason) => {
   request.decidedBy = adminUser.id;
   request.decidedAt = new Date();
   await request.save();
-  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: `approval.${request.type}.${request.status}`, targetType: request.type === 'rider_removal' ? 'rider' : 'asset', targetId: request.targetId, partnerId, meta: { reason, plateNumber: plate } });
+  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: `approval.${request.type}.${request.status}`, targetType: { rider_removal: 'rider' }[request.type] || (isPartnerLevel(request) ? 'partner' : 'asset'), targetId: request.targetId, partnerId, meta: { reason, plateNumber: plate } });
   await common.recomputeRegistrationStatus(partnerId);
   if (message) await notifyPartner(partnerId, approve ? 'CarryGo approved your request' : 'CarryGo update on your request', message);
   return request;
@@ -334,6 +435,15 @@ const markAssetDebranded = async (assetId, adminUser) => {
   await asset.save();
   await ApprovalRequest.updateMany({ targetId: asset.id, status: 'pending' }, { $set: { status: 'cancelled' } });
   await licenceService.syncLicence(asset.partnerId, 'asset_debranded');
+  await closeOpenDeliveries(asset.id, 'The bike was removed from CarryGo');
+  // a partner who is leaving is removed once their last bike is de-branded
+  const dso = await DSO.findOne({ userId: asset.partnerId });
+  if (dso && dso.leavingAcceptedAt && dso.partnerStatus !== 'removed'
+    && !(await PartnerAsset.exists({ partnerId: asset.partnerId, status: { $nin: ['removed', 'transferred'] } }))) {
+    dso.partnerStatus = 'removed';
+    await dso.save();
+    await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'partner.removed', targetType: 'partner', targetId: asset.partnerId, partnerId: asset.partnerId, meta: { reason: 'left CarryGo' } });
+  }
   await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'asset.debranded_removed', targetType: 'asset', targetId: asset.id, partnerId: asset.partnerId, meta: { plateNumber: asset.plateNumber } });
   return assetService.presentAsset(asset);
 };
@@ -363,8 +473,9 @@ const updatePrice = async (assetType, body, adminUser) => {
 const updateSettings = async (body, adminUser) => {
   const settings = await common.getSettings();
   if (body.requiredDocuments) settings.requiredDocuments = body.requiredDocuments;
+  if (body.commissionRate !== undefined) settings.commissionRate = Number(body.commissionRate);
   await settings.save();
-  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'settings.updated', targetType: 'settings', meta: { requiredDocuments: (body.requiredDocuments || []).map((d) => d.type) } });
+  await common.audit({ actorId: adminUser.id, actorType: 'admin', action: 'settings.updated', targetType: 'settings', meta: { requiredDocuments: (body.requiredDocuments || []).map((d) => d.type), commissionRate: body.commissionRate } });
   return settings;
 };
 

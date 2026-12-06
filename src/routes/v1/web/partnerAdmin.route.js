@@ -37,6 +37,11 @@ router.get('/reports', ...admin, validate(v.listReports), c.listReports);
 router.get('/reports/count', ...admin, c.reportCount);
 router.post('/reports/:reportId', ...admin, validate(v.updateReport), c.updateReport);
 
+router.get('/deliveries', ...admin, validate(v.listDeliveries), c.listDeliveries);
+router.get('/deliveries/:requestId', ...admin, validate(v.threadOnly), c.getDelivery);
+router.post('/deliveries/:requestId/messages', ...admin, validate(v.threadMessage), c.postDeliveryMessage);
+router.post('/deliveries/:requestId/cancel', ...admin, validate(v.threadCancel), c.cancelDelivery);
+
 router.post('/migration/preview', ...admin, validate(v.migrationPreview), c.previewMigration);
 router.post('/migration/import', ...admin, validate(v.migrationImport), c.importMigration);
 router.get('/migration/batches', ...admin, c.listBatches);

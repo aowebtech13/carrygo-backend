@@ -114,6 +114,9 @@ const schema = mongoose.Schema(
       migrationBatchId: { type: String, index: true },
       claimInvitedAt: { type: Date },
       claimedAt: { type: Date },
+      // P18: partner said they're leaving; when CarryGo accepts, bikes are de-branded and the partner removed
+      notRenewing: { type: Boolean, default: false },
+      leavingAcceptedAt: { type: Date },
     },
     {
       timestamps: true,

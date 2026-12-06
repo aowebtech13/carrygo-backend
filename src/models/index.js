@@ -43,3 +43,8 @@ module.exports.PartnerInvite = partnerSupport.PartnerInvite;
 module.exports.PartnerAuditLog = partnerSupport.PartnerAuditLog;
 module.exports.BikeReport = partnerSupport.BikeReport;
 module.exports.MigrationBatch = partnerSupport.MigrationBatch;
+const partnerDelivery = require('./partnerDelivery.model');
+
+module.exports.DeliveryRequest = partnerDelivery.DeliveryRequest;
+module.exports.DeliveryMessage = partnerDelivery.DeliveryMessage;
+module.exports.DeliveryJob = partnerDelivery.DeliveryJob;

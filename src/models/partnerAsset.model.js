@@ -59,6 +59,8 @@ const schema = mongoose.Schema(
       type: [{ code: { type: String, uppercase: true }, retiredAt: Date, retiredBy: String, reason: String, _id: false }],
       default: [],
     },
+    notRenewing: { type: Boolean, default: false }, // partner said they're leaving (no renewal alerts)
+    debrandingScheduled: { type: Boolean, default: false }, // CarryGo accepted: de-brand and remove
     migrated: { type: Boolean, default: false }, // imported in the Phase 2 migration
     migrationBatchId: { type: String, index: true },
     assignedRiderId: { type: String, default: null },

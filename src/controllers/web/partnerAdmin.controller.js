@@ -6,12 +6,17 @@ const licenceService = require('../../services/partnerLicence.service');
 const common = require('../../services/partnerCommon.service');
 const enforcement = require('../../services/partnerEnforcement.service');
 const migration = require('../../services/partnerMigration.service');
+const delivery = require('../../services/partnerDelivery.service');
 
 const respond = (res, message, data, code = httpStatus.OK) => res.status(code).json({ status: true, code, message, data });
 
 const listApprovals = catchAsync(async (req, res) => respond(res, 'Approvals retrieved', await adminService.listApprovals(req.query)));
 const pendingCount = catchAsync(async (req, res) => respond(res, 'Pending approvals', { pending: await adminService.pendingCount() }));
-const decide = catchAsync(async (req, res) => respond(res, req.body.decision === 'approve' ? 'Approved' : 'Declined', { request: await adminService.decide(req.params.requestId, req.user, req.body.decision, req.body.reason) }));
+const decide = catchAsync(async (req, res) => {
+  const { decision, reason, outcome, toPartnerId, toPartnerEmail, reissueCode } = req.body;
+  const request = await adminService.decide(req.params.requestId, req.user, decision, reason, { outcome, toPartnerId, toPartnerEmail, reissueCode });
+  respond(res, decision === 'approve' ? 'Approved' : 'Declined', { request });
+});
 
 const listPartners = catchAsync(async (req, res) => respond(res, 'Partners retrieved', await adminService.listPartners(req.query)));
 const getPartner = catchAsync(async (req, res) => respond(res, 'Partner retrieved', await adminService.getPartnerDetail(req.params.partnerId)));
@@ -43,6 +48,12 @@ const listReports = catchAsync(async (req, res) => respond(res, 'Reports retriev
 const reportCount = catchAsync(async (req, res) => respond(res, 'Open reports', { open: await enforcement.openReportCount() }));
 const updateReport = catchAsync(async (req, res) => respond(res, 'Report updated', { report: await enforcement.updateReport(req.params.reportId, req.user, req.body) }));
 
+// delivery chats (CarryGo can read every chat)
+const listDeliveries = catchAsync(async (req, res) => respond(res, 'Chats', await delivery.listForAdmin(req.query)));
+const getDelivery = catchAsync(async (req, res) => { res.set('Cache-Control', 'no-store'); respond(res, 'Chat', await delivery.viewThread(await delivery.loadAny(req.params.requestId), 'carrygo')); });
+const postDeliveryMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await delivery.loadAny(req.params.requestId), 'carrygo', req.user.id, req.body.body)));
+const cancelDelivery = catchAsync(async (req, res) => respond(res, 'Cancelled', await delivery.adminCancelJob(req.user, req.params.requestId, req.body.reason)));
+
 // migration
 const previewMigration = catchAsync(async (req, res) => respond(res, 'File checked', await migration.preview(req.body.rows)));
 const importMigration = catchAsync(async (req, res) => respond(res, 'Imported', { batch: await migration.importBatch(req.body.name, req.body.rows, req.user) }, httpStatus.CREATED));
@@ -54,6 +65,7 @@ const sendClaimInvites = catchAsync(async (req, res) => {
 });
 
 module.exports = {
+  listDeliveries, getDelivery, postDeliveryMessage, cancelDelivery,
   lookup, reissueCode, listReports, reportCount, updateReport,
   previewMigration, importMigration, listBatches, getBatch, sendClaimInvites,
   listApprovals, pendingCount, decide,
