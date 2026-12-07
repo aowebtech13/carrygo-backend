@@ -42,12 +42,14 @@ const requestSchema = mongoose.Schema(
   },
   { timestamps: true }
 );
+// Delivery chat lists: one partner's chats, most recent first.
+requestSchema.index({ partnerId: 1, lastMessageAt: -1 });
 requestSchema.plugin(toJSON);
 requestSchema.plugin(paginate);
 
 const messageSchema = mongoose.Schema(
   {
-    requestId: { type: String, required: true, index: true },
+    requestId: { type: String, required: true },
     senderType: { type: String, enum: ['customer', 'partner', 'carrygo', 'system'], required: true },
     senderId: { type: String },
     kind: { type: String, enum: ['text', 'offer', 'agree', 'event'], default: 'text' },
@@ -56,6 +58,8 @@ const messageSchema = mongoose.Schema(
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
+// A chat's messages newest-first (open, poll, scroll back, last message in lists).
+messageSchema.index({ requestId: 1, createdAt: -1 });
 messageSchema.plugin(toJSON);
 
 const JOB_STATUSES = ['agreed', 'accepted', 'picked_up', 'delivered', 'cancelled'];

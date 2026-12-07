@@ -30,29 +30,27 @@ const getOrders = async (filter) => {
 
     if(filter.timeFrame && filter.orderType){
         if(filter.timeFrame.toLowerCase() === 'monthly'){
-            const lastMonthOrder = await getOrderBy('lastMonth', filter.orderType, filter.status);
-            const thisMonthOrder = await getOrderBy('thisMonth', filter.orderType, filter.status);
-            const stats = ((lastMonthOrder.length - thisMonthOrder.length) / lastMonthOrder.length) * 100;
-    
-            // console.log('lastMonthOrder',lastMonthOrder);
-            // console.log('thisMonthOrder',thisMonthOrder);
-            console.log('stats monthly',stats);
+            // Only the counts are used, so count in the database instead of
+            // loading every order of both months into memory.
+            const [lastMonthCount, thisMonthCount] = await Promise.all([
+                countOrdersBy('lastMonth', filter.orderType, filter.status),
+                countOrdersBy('thisMonth', filter.orderType, filter.status),
+            ]);
+            const stats = ((lastMonthCount - thisMonthCount) / lastMonthCount) * 100;
     
             result = {
-                total: thisMonthOrder.length,
+                total: thisMonthCount,
                 stats: stats == 'Infinity' || stats == '-Infinity' || !stats ? 0 : stats
             }
         }else{
-            const lastWeekOrder = await getOrderBy('lastWeek', filter.orderType, filter.status);
-            const thisWeekOrder = await getOrderBy('thisWeek', filter.orderType, filter.status);
-            const stats = ((lastWeekOrder.length - thisWeekOrder.length) / lastWeekOrder.length) * 100
-    
-            // console.log('lastWeekOrder',lastWeekOrder);
-            // console.log('thisWeekOrder',thisWeekOrder);
-            console.log('stats 00',stats);
+            const [lastWeekCount, thisWeekCount] = await Promise.all([
+                countOrdersBy('lastWeek', filter.orderType, filter.status),
+                countOrdersBy('thisWeek', filter.orderType, filter.status),
+            ]);
+            const stats = ((lastWeekCount - thisWeekCount) / lastWeekCount) * 100
     
             result = {
-                total: thisWeekOrder.length,
+                total: thisWeekCount,
                 stats: stats == 'Infinity' || stats == '-Infinity' || !stats ? 0 : stats
             }
         }
@@ -60,7 +58,7 @@ const getOrders = async (filter) => {
    return result;    
 };
 
-const getOrderBy = async (timeFrame,orderType,status) => {
+const countOrdersBy = async (timeFrame,orderType,status) => {
     let startDate = new Date();
     let stopDate = new Date();
 
@@ -98,36 +96,30 @@ const getOrderBy = async (timeFrame,orderType,status) => {
         startDate.setDate(diffToMonday + 6); // Sun of a week ago
     }
 
-    const orders = status 
-    ? await Order.find({orderType, status, created_at:{$gte: startDate, $lte: stopDate}})
-    : await Order.find({orderType, created_at:{$gte: startDate, $lte: stopDate}});
-
-    console.log('omo status===',timeFrame,startDate,stopDate);
-    if(!orders) return [];
-    return orders;
+    return status
+    ? Order.countDocuments({orderType, status, created_at:{$gte: startDate, $lte: stopDate}})
+    : Order.countDocuments({orderType, created_at:{$gte: startDate, $lte: stopDate}});
 }
 
+// One aggregation instead of loading every completed order five times over.
+// orderCost is stored as a string; values that aren't numbers count as 0.
+const INCOME_FIELDS = {
+    package: 'sendAPackageTotalCost',
+    buyForMe: 'buyForMeTotalCost',
+    haulage: 'haulageTotalCost',
+    bookARide: 'bookARideTotalCost',
+};
 const totalIncome = async() =>{
-    const totalCost = sum(await Order.find({status:'completed'}),'orderCost')
-    const sendAPackageTotalCost = sum(await Order.find({status:'completed', orderType: 'package'}),'orderCost')
-    const buyForMeTotalCost = sum(await Order.find({status:'completed', orderType: 'buyForMe'}),'orderCost')
-    const haulageTotalCost = sum(await Order.find({status:'completed', orderType: 'haulage'}),'orderCost')
-    const bookARideTotalCost = sum(await Order.find({status:'completed', orderType: 'bookARide'}),'orderCost')
-    // const overAll = sendAPackageTotalCost + buyForMeTotalCost + haulageTotalCost + bookARideTotalCost
-    // return{
-    //     totalCost,
-    //     sendAPackageTotalCost: (sendAPackageTotalCost/overAll) * 360,
-    //     buyForMeTotalCost: (buyForMeTotalCost/overAll) * 360,
-    //     haulageTotalCost: (haulageTotalCost/overAll) * 360,
-    //     bookARideTotalCost: (bookARideTotalCost/overAll) * 360,
-    // }
-    return{
-        totalCost,
-        sendAPackageTotalCost,
-        buyForMeTotalCost,
-        haulageTotalCost,
-        bookARideTotalCost,
-    }
+    const rows = await Order.aggregate([
+        { $match: { status: 'completed' } },
+        { $group: { _id: '$orderType', total: { $sum: { $convert: { input: '$orderCost', to: 'double', onError: 0, onNull: 0 } } } } },
+    ]);
+    const result = { totalCost: 0, sendAPackageTotalCost: 0, buyForMeTotalCost: 0, haulageTotalCost: 0, bookARideTotalCost: 0 };
+    rows.forEach((r) => {
+        result.totalCost += r.total;
+        if (INCOME_FIELDS[r._id]) result[INCOME_FIELDS[r._id]] = r.total;
+    });
+    return result;
 }
 
 const getCharts = async(filter) =>{
@@ -198,12 +190,6 @@ const populateWeeks = () =>{
     }
     return weeks;
 }
-
-const sum = function(items, prop){
-    return items.reduce( function(a, b){
-        return Number(a) + Number(b[prop]);
-    }, 0);
-};
 
 module.exports = {
     getOrders,

@@ -133,9 +133,40 @@ const presentJob = async (job, role) => {
  * One chat, shaped for whoever is looking at it.
  * @param {'customer'|'partner'|'carrygo'} role
  */
-const presentThread = async (request, role) => {
-  const [messages, job, dso, asset] = await Promise.all([
-    DeliveryMessage.find({ requestId: request.id }).sort({ createdAt: 1 }).limit(500),
+const THREAD_PAGE = 200; // newest messages sent when a chat is opened
+const OLDER_PAGE = 100; // sent per "Show earlier messages"
+
+const toDate = (v) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+/**
+ * The messages to send with a thread:
+ *  - since: only messages from that time on (polling; the page merges them)
+ *  - before: the page of messages just before that time (scrolling back)
+ *  - neither: the newest THREAD_PAGE messages
+ * Previously every open and every 5-second poll sent the first 500 messages,
+ * so long chats were slow and their newest messages were cut off.
+ */
+const loadMessages = async (requestId, { since, before } = {}) => {
+  const sinceAt = toDate(since);
+  if (sinceAt) {
+    const list = await DeliveryMessage.find({ requestId, createdAt: { $gte: sinceAt } }).sort({ createdAt: 1, _id: 1 }).limit(500);
+    return { list, extra: { messagesSince: sinceAt } };
+  }
+  const beforeAt = toDate(before);
+  const size = beforeAt ? OLDER_PAGE : THREAD_PAGE;
+  const filter = beforeAt ? { requestId, createdAt: { $lt: beforeAt } } : { requestId };
+  const newest = await DeliveryMessage.find(filter).sort({ createdAt: -1, _id: -1 }).limit(size + 1);
+  const hasOlder = newest.length > size;
+  return { list: newest.slice(0, size).reverse(), extra: beforeAt ? { messagesBefore: beforeAt, hasOlder } : { hasOlder } };
+};
+
+const presentThread = async (request, role, window = {}) => {
+  const [loaded, job, dso, asset] = await Promise.all([
+    loadMessages(request.id, window),
     request.jobId ? DeliveryJob.findById(request.jobId) : null,
     DSO.findOne({ userId: request.partnerId }),
     PartnerAsset.findById(request.assetId).select('assignedRiderId photos'),
@@ -155,7 +186,8 @@ const presentThread = async (request, role) => {
     createdAt: request.createdAt,
     partner: { businessName: businessNameOf(dso) },
     bikePhoto: (asset && asset.photos && asset.photos[0]) || null,
-    messages: messages.map((m) => ({ id: m.id, senderType: m.senderType, kind: m.kind, body: m.body, amount: m.amount, createdAt: m.createdAt })),
+    messages: loaded.list.map((m) => ({ id: m.id, senderType: m.senderType, kind: m.kind, body: m.body, amount: m.amount, createdAt: m.createdAt })),
+    ...loaded.extra,
     job: await presentJob(job, role),
   };
   if (role !== 'customer') {
@@ -227,9 +259,10 @@ const markRead = async (request, role) => {
   if (field) await DeliveryRequest.updateOne({ _id: request.id }, { $set: { [field]: new Date() } });
 };
 
-const viewThread = async (request, role) => {
-  await markRead(request, role);
-  return presentThread(request, role);
+/** @param {{since?: string, before?: string}} window which messages to include */
+const viewThread = async (request, role, window = {}) => {
+  if (!window.before) await markRead(request, role);
+  return presentThread(request, role, window);
 };
 
 // ------------------------------------------------------------------ chat actions (shared)
@@ -498,7 +531,14 @@ const riderStatus = async (jobId, token, status) => {
 const summarise = async (requests, unreadFor) => {
   const jobs = await DeliveryJob.find({ _id: { $in: requests.map((r) => r.jobId).filter(Boolean) } });
   const jobMap = new Map(jobs.map((j) => [j.id, j]));
-  const lastBodies = await Promise.all(requests.map((r) => DeliveryMessage.findOne({ requestId: r.id }).sort({ createdAt: -1 })));
+  // Last message of every chat on the page in one query (was one query per chat).
+  const lastRows = requests.length ? await DeliveryMessage.aggregate([
+    { $match: { requestId: { $in: requests.map((r) => r.id) } } },
+    { $sort: { requestId: 1, createdAt: -1 } },
+    { $group: { _id: '$requestId', body: { $first: '$body' }, senderType: { $first: '$senderType' }, createdAt: { $first: '$createdAt' } } },
+  ]) : [];
+  const lastMap = new Map(lastRows.map((m) => [m._id, m]));
+  const lastBodies = requests.map((r) => lastMap.get(r.id) || null);
   return requests.map((r, i) => {
     const job = r.jobId && jobMap.get(r.jobId);
     const last = lastBodies[i];

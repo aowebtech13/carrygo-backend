@@ -51,7 +51,7 @@ const updateReport = catchAsync(async (req, res) => respond(res, 'Report updated
 
 // delivery chats (CarryGo can read every chat)
 const listDeliveries = catchAsync(async (req, res) => respond(res, 'Chats', await delivery.listForAdmin(req.query)));
-const getDelivery = catchAsync(async (req, res) => { res.set('Cache-Control', 'no-store'); respond(res, 'Chat', await delivery.viewThread(await delivery.loadAny(req.params.requestId), 'carrygo')); });
+const getDelivery = catchAsync(async (req, res) => { res.set('Cache-Control', 'no-store'); respond(res, 'Chat', await delivery.viewThread(await delivery.loadAny(req.params.requestId), 'carrygo', { since: req.query.since, before: req.query.before })); });
 const postDeliveryMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await delivery.loadAny(req.params.requestId), 'carrygo', req.user.id, req.body.body)));
 const cancelDelivery = catchAsync(async (req, res) => respond(res, 'Cancelled', await delivery.adminCancelJob(req.user, req.params.requestId, req.body.reason)));
 

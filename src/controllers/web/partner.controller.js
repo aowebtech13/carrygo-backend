@@ -31,8 +31,10 @@ const reportBike = catchAsync(async (req, res) => respond(res, 'Thanks. CarryGo 
 const noStore = (res) => res.set('Cache-Control', 'no-store');
 const sendDeliveryCode = catchAsync(async (req, res) => respond(res, 'Code sent', await delivery.sendRequestCode(req.params.code, req.body.phone)));
 const createDelivery = catchAsync(async (req, res) => respond(res, 'Request sent', await delivery.createRequest(req.params.code, req.body), httpStatus.CREATED));
+// ?since= (poll for new messages) or ?before= (load earlier ones)
+const threadWindow = (req) => ({ since: req.query.since, before: req.query.before });
 const customerRequest = (req) => delivery.loadForCustomer(req.params.requestId, req.query.t);
-const customerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await customerRequest(req), 'customer')); });
+const customerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await customerRequest(req), 'customer', threadWindow(req))); });
 const customerMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await customerRequest(req), 'customer', null, req.body.body)));
 const customerOffer = catchAsync(async (req, res) => respond(res, 'Offer sent', await delivery.makeOffer(await customerRequest(req), 'customer', null, req.body.amount)));
 const customerAgree = catchAsync(async (req, res) => respond(res, 'Agreed', await delivery.agree(await customerRequest(req), 'customer', null)));
@@ -45,7 +47,7 @@ const riderJobStatus = catchAsync(async (req, res) => respond(res, 'Updated', aw
 // ---------------------------------------------------------------- partner: delivery chat
 const listDeliveries = catchAsync(async (req, res) => respond(res, 'Chats', await delivery.listForPartner(pid(req), req.query)));
 const partnerRequest = (req) => delivery.loadForPartner(pid(req), req.params.requestId);
-const partnerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await partnerRequest(req), 'partner')); });
+const partnerThread = catchAsync(async (req, res) => { noStore(res); respond(res, 'Chat', await delivery.viewThread(await partnerRequest(req), 'partner', threadWindow(req))); });
 const partnerMessage = catchAsync(async (req, res) => respond(res, 'Sent', await delivery.postMessage(await partnerRequest(req), 'partner', pid(req), req.body.body)));
 const partnerOffer = catchAsync(async (req, res) => respond(res, 'Offer sent', await delivery.makeOffer(await partnerRequest(req), 'partner', pid(req), req.body.amount)));
 const partnerAgree = catchAsync(async (req, res) => respond(res, 'Agreed', await delivery.agree(await partnerRequest(req), 'partner', pid(req))));

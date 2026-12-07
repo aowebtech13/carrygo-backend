@@ -49,19 +49,20 @@ const createRider = async (body, type) => {
  const getRiders = async (filter,options) => {
     filter.userType = 'rider';
     const users = await User.find(filter.status ? filter : {...filter, status: {$nin:['deleted','incomplete']}},'-__v -createdAt -updatedAt -password');
-    const riderInfo = users.map(async user =>{
-      const rider = await Rider.findOne({userId: user.id}, '-__v -createdAt -updatedAt -_id');
+    // One query for all rider profiles instead of one per user.
+    const profiles = await Rider.find({userId: {$in: users.map((u) => u.id)}}, '-__v -createdAt -updatedAt -_id');
+    const byUser = new Map();
+    profiles.forEach((r) => { if (!byUser.has(r.userId)) byUser.set(r.userId, r); });
+    const riders = users.map((user) => {
+      const rider = byUser.get(user.id);
       const filesCount = rider ? attachmentCount(rider) : 0;
-
-      // delete rider._doc.status
       return {
         riderId: user._id,
         filesCount,
         ...(rider?._doc || {}),
         ...(user._doc || {})
       }
-    })
-    const riders = await Promise.all(riderInfo).then(docs => {return docs;})
+    });
 
     if(options.sortBy){
       const sortedRiders = sortItems(riders,options.sortBy, options.order || '');

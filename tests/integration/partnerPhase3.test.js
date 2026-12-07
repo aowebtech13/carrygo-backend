@@ -128,6 +128,35 @@ describe('request a delivery', () => {
   });
 });
 
+describe('long chats', () => {
+  test('a chat opens on its newest messages, polls send only new ones, and earlier ones load in pages', async () => {
+    const { partnerId, asset } = await approvedBike();
+    const { requestId } = await delivery.createRequest(asset.shortCode, requestBody);
+    const start = Date.now() - 400 * 60000;
+    await DeliveryMessage.deleteMany({ requestId });
+    await DeliveryMessage.insertMany(Array.from({ length: 330 }, (_, i) => ({ requestId, senderType: i % 2 ? 'partner' : 'customer', kind: 'text', body: `m${i}`, createdAt: new Date(start + i * 60000) })));
+    const asPartner = () => delivery.loadForPartner(partnerId, requestId);
+
+    const opened = await delivery.viewThread(await asPartner(), 'partner');
+    expect(opened.messages).toHaveLength(200);
+    expect(opened.messages[199].body).toBe('m329'); // newest last, nothing cut off
+    expect(opened.hasOlder).toBe(true);
+
+    expect(opened.messages[0].body).toBe('m130');
+    const older = await delivery.viewThread(await asPartner(), 'partner', { before: opened.messages[0].createdAt });
+    expect(older.messages.map((m) => m.body)).toEqual(Array.from({ length: 100 }, (_, i) => `m${30 + i}`));
+    expect(older.hasOlder).toBe(true);
+    const oldest = await delivery.viewThread(await asPartner(), 'partner', { before: older.messages[0].createdAt });
+    expect(oldest.messages).toHaveLength(30);
+    expect(oldest.hasOlder).toBe(false);
+
+    await delivery.postMessage(await asPartner(), 'partner', partnerId, 'On my way');
+    const polled = await delivery.viewThread(await asPartner(), 'partner', { since: opened.messages[199].createdAt });
+    expect(polled.messages.map((m) => m.body)).toEqual(['m329', 'On my way']); // from the newest seen, inclusive
+    expect(polled.messagesSince).toBeTruthy();
+  });
+});
+
 describe('agreeing a price and running the job', () => {
   test('offer, counter-offer and agree create a job; partner assigns the rider; rider and customer finish it', async () => {
     const { partnerId, asset } = await approvedBike();

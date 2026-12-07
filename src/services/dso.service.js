@@ -43,19 +43,21 @@ const createDSO = async (body) => {
     filter.userType = 'dso';
     const users = await User.find(filter.status ? filter : {...filter, status: {$nin:['deleted','incomplete']}},'-__v -createdAt -updatedAt -password');
     if(!users) return {};
-    console.log('users ',users);
-    const dsoInfo = users.map(async user =>{
-      const dso = await DSO.findOne({userId: user.id}, '-__v -createdAt -updatedAt -_id');
-      console.log('dso ',dso);
+    // One query for all DSO profiles instead of one per user (and no logging
+    // of every user record).
+    const profiles = await DSO.find({userId: {$in: users.map((u) => u.id)}}, '-__v -createdAt -updatedAt -_id');
+    const byUser = new Map();
+    profiles.forEach((d) => { if (!byUser.has(d.userId)) byUser.set(d.userId, d); });
+    const dsos = users.map((user) => {
+      const dso = byUser.get(user.id);
       const filesCount = dso ? attachmentCount(dso) : 0;
       return {
         dsoId: user._id,
         filesCount,
-        ...dso._doc,
+        ...(dso ? dso._doc : {}),
         ...user._doc,
       }
-    })
-  const dsos = await Promise.all(dsoInfo).then(docs => {return docs;})
+    });
 
   if(options.sortBy){
     const sortedDsos = sortItems(dsos,options.sortBy, options.order || '');

@@ -276,19 +276,30 @@ const FILTERS = {
   locked: (p) => p.partnerStatus === 'locked',
 };
 
+const termStateOf = (a, now) => PartnerAsset.prototype.termState.call(a, now);
+
+// Plain objects with only the fields the list needs: hydrating every user and
+// bike as a full Mongoose document was most of this list's time.
 const summarisePartners = async (dsos) => {
   const ids = dsos.map((d) => d.userId);
   const [users, assets, slots] = await Promise.all([
-    User.find({ _id: { $in: ids } }),
-    PartnerAsset.find({ partnerId: { $in: ids }, status: { $nin: ['removed', 'transferred'] } }),
-    AssetSlot.find({ partnerId: { $in: ids } }),
+    User.find({ _id: { $in: ids } }).select('firstName lastName email phone').lean(),
+    PartnerAsset.find({ partnerId: { $in: ids }, status: { $nin: ['removed', 'transferred'] } }).select('partnerId status locked termExpiry approvedAt').lean(),
+    AssetSlot.find({ partnerId: { $in: ids } }).select('partnerId quantityPaid quantityUsed').lean(),
   ]);
   const now = new Date();
-  const userMap = new Map(users.map((u) => [u.id, u]));
+  const userMap = new Map(users.map((u) => [String(u._id), u]));
+  const group = (list) => {
+    const map = new Map();
+    list.forEach((x) => { if (!map.has(x.partnerId)) map.set(x.partnerId, []); map.get(x.partnerId).push(x); });
+    return map;
+  };
+  const assetsBy = group(assets);
+  const slotsBy = group(slots);
   return dsos.map((d) => {
     const u = userMap.get(d.userId);
-    const mine = assets.filter((a) => a.partnerId === d.userId);
-    const mySlots = slots.filter((s) => s.partnerId === d.userId);
+    const mine = assetsBy.get(d.userId) || [];
+    const mySlots = slotsBy.get(d.userId) || [];
     const expiries = mine.filter((a) => a.termExpiry).map((a) => a.termExpiry).sort((a, b) => a - b);
     return {
       id: d.userId,
@@ -303,10 +314,10 @@ const summarisePartners = async (dsos) => {
       lastReminderAt: d.lastReminderAt,
       createdAt: d.createdAt,
       assetsTotal: mine.length,
-      assetsActive: mine.filter((a) => a.status === 'active' && !a.locked && a.termState(now) !== 'expired').length,
+      assetsActive: mine.filter((a) => a.status === 'active' && !a.locked && termStateOf(a, now) !== 'expired').length,
       assetsPending: mine.filter((a) => !a.approvedAt).length,
       unfilledSlots: mySlots.reduce((n, s) => n + Math.max(s.quantityPaid - s.quantityUsed, 0), 0),
-      expiringCount: mine.filter((a) => ['expiring_soon', 'expired'].includes(a.termState(now))).length,
+      expiringCount: mine.filter((a) => ['expiring_soon', 'expired'].includes(termStateOf(a, now))).length,
       nextExpiry: expiries[0] || null,
     };
   });
@@ -314,15 +325,16 @@ const summarisePartners = async (dsos) => {
 
 const listPartners = async ({ filter, search, page = 1, limit = 20 } = {}) => {
   const query = { registrationStatus: { $ne: null } };
-  const dsos = await DSO.find(query).sort({ createdAt: -1 });
-  let rows = await summarisePartners(dsos);
+  const dsos = await DSO.find(query).select('userId callPhone businessName companyName areaOfOperation registrationStatus partnerStatus paidAt lastReminderAt createdAt').sort({ createdAt: -1 }).lean();
+  // Summarise once; the counts and the filtered list both come from it.
+  const all = await summarisePartners(dsos);
+  let rows = all;
   if (filter && FILTERS[filter]) rows = rows.filter(FILTERS[filter]);
   if (search) {
     const q = String(search).toLowerCase();
     rows = rows.filter((r) => [r.name, r.email, r.phone, r.businessName].some((v) => v && String(v).toLowerCase().includes(q)));
   }
   const counts = {};
-  const all = await summarisePartners(dsos);
   Object.keys(FILTERS).forEach((k) => { counts[k] = all.filter(FILTERS[k]).length; });
   counts.all = all.length;
   const p = Math.max(parseInt(page, 10) || 1, 1);

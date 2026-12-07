@@ -86,6 +86,10 @@ const schema = mongoose.Schema(
   }
 );
 
+// Dashboard counts and income filter by these (orders can number in the tens of thousands).
+schema.index({ status: 1, orderType: 1 });
+schema.index({ orderType: 1, created_at: 1 });
+
 // add plugin that converts mongoose to json
 schema.plugin(toJSON);
 schema.plugin(paginate);

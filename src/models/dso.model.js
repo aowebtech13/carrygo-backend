@@ -8,6 +8,7 @@ const schema = mongoose.Schema(
         required: true,
         lowercase: true,
         trim: true,
+        index: true, // every profile lookup is by userId
       },
       companyName: {
         type: String,

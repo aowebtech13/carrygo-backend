@@ -218,7 +218,8 @@ const createDelivery = {
   }),
 };
 const deliveryToken = Joi.string().hex().length(48).required();
-const customerThread = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }) };
+const threadWindow = { since: Joi.date().iso(), before: Joi.date().iso() };
+const customerThread = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken, ...threadWindow }) };
 const customerMessage = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ body: Joi.string().trim().min(1).max(2000).required() }) };
 const customerOffer = { params: id('requestId'), query: Joi.object().keys({ t: deliveryToken }), body: Joi.object().keys({ amount: money.required() }) };
 const customerRate = {
@@ -226,7 +227,7 @@ const customerRate = {
   query: Joi.object().keys({ t: deliveryToken }),
   body: Joi.object().keys({ score: Joi.number().integer().min(1).max(5).required(), comment: Joi.string().trim().max(1000).allow('') }),
 };
-const threadOnly = { params: id('requestId') };
+const threadOnly = { params: id('requestId'), query: Joi.object().keys(threadWindow) };
 const threadMessage = { params: id('requestId'), body: Joi.object().keys({ body: Joi.string().trim().min(1).max(2000).required() }) };
 const threadOffer = { params: id('requestId'), body: Joi.object().keys({ amount: money.required() }) };
 const threadDecline = { params: id('requestId'), body: Joi.object().keys({ reason: Joi.string().trim().max(500).allow('') }) };

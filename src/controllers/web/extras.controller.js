@@ -7,7 +7,6 @@ const ApiError = require('../../utils/ApiError');
 const cloudinary = require('../../utils/cloudinary');
 const catchAsync = require('../../utils/catchAsync');
 const pick = require('../../utils/pick');
-const { countries } = require('../../config/variables/config.variable');
 const { userService, emailService } = require('../../services');
 const User = require('../../models/user.model'); 
 
@@ -50,7 +49,9 @@ const getCountries =  catchAsync(async (req, res) => {
         status: true,
         code: httpStatus.OK,
         message: 'Countries retrieved successfully',
-        data: countries,
+        // loaded on first use (1 MB), not at server start
+        // eslint-disable-next-line global-require
+        data: require('../../config/variables/countries.json'),
     });
 });
 
