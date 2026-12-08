@@ -84,7 +84,8 @@ const sendVerificationEmail = catchAsync(async (req, res) => {
 
 const sendOtpEmail = catchAsync(async (req, res) => {
   const otp = await otpService.generateOtp(req.body.email)
-  await emailService.sendgridOtpEmail(req.body.email,otp);
+  const sent = await emailService.sendgridOtpEmail(req.body.email,otp);
+  if (!sent) throw new ApiError(httpStatus.BAD_GATEWAY, "We couldn't send the email. Please try again in a moment.");
   res.status(httpStatus.OK).json({
     status: true,
     code: httpStatus.OK,

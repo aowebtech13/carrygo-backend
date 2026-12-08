@@ -42,10 +42,12 @@ const sendOtp = async(recipient) => {
 
     
     const otp = await generateOtp(recipient)
-    await sendSmsWithKudi(
+    const sent = await sendSmsWithKudi(
         recipient,
         `Use this code: ${otp} to Verify your phone number with CarryGo. Otp expires in 5 minutes`
     )
+    // tell the user when the text didn't go, instead of saying it was sent
+    if (!sent) throw new ApiError(httpStatus.BAD_GATEWAY, "We couldn't send the text message. Please try again in a moment.");
     return 'send_message';
 };
 
@@ -59,10 +61,14 @@ const sendSmsWithKudi = async(recipient, message) =>{
 
         const url = 'https://my.kudisms.net/api/corporate'
 
-        const response = await axios.post(url, data, { headers: data.getHeaders() });
+        const response = await axios.post(url, data, { headers: data.getHeaders(), timeout: 15000 });
         console.log('Response:', response.data);
+        // KudiSMS answers 200 with { status: 'error', msg } when it doesn't send (e.g. no balance)
+        const body = response.data;
+        if (body && typeof body === 'object' && /error|fail/i.test(String(body.status || ''))) return false;
       } catch (error) {
         console.error('fail',error.message);
+        return false;
       }
 
     return true
@@ -104,7 +110,10 @@ const blacklistOTP = async(mobileNumber) =>{
 }
 
 const generateOtp = async(recipient)=>{
-    const otp = getRndInteger(100000,999999);
+    // Resending keeps the same code while it's still valid, so every message the
+    // user received works (a new code each time made earlier ones fail).
+    const current = await OTP.findOne({ mobileNumber: recipient, blacklisted: false });
+    const otp = current && !isExpired(current.expires) ? current.otp : getRndInteger(100000,999999);
     const expires = moment().add(process.env.OTP_EXPIRATION_TIME, 'minutes');
     // atomic upsert so concurrent requests for the same recipient can't create duplicate OTP docs
     await OTP.findOneAndUpdate(

@@ -58,8 +58,10 @@ const sendgridOtpEmail = async(to, code) => {
     Your Email authentication code is: ${code}</p>
     `;
     await sendEmail(to, 'Email Verification', text, html);
+    return true;
   } catch (error) {
     console.error(error);
+    return false;
   }
 }
 
