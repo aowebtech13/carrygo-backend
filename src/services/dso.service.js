@@ -175,7 +175,7 @@ const updateDSOStatus = async (dsoId,updateBody) => {
     return dso;
    }
    if(updateBody.status.toLowerCase() === "blocked"){
-    message =`Hi ${firstName},\n\nThis is to inform you that you have been suspended from the carrygo service for violation of our user policy/terms and conditions.\n\nTo inquire into your suspension and possible resolution please contact: 08134890244 (Whatsapp only), email: info @carrygo.me\n\nBest Regards\nCarryGO Team\n`;
+    message =`Hi ${firstName},\n\nThis is to inform you that you have been suspended from the CarryGo service for violation of our user policy/terms and conditions.\n\nTo inquire into your suspension and possible resolution please contact: 08134890244 (Whatsapp only), email: info @carrygo.me\n\nBest Regards\nCarryGo Team\n`;
 
     emailService.userVerified(email,message)
     Object.assign(dso, updateBody);

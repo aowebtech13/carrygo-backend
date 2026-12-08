@@ -179,7 +179,7 @@ const getRiderViaId = async (riderId) => {
     const {email, firstName} = rider;
     if(updateBody.status.toLowerCase() === "blocked") {
       title = 'Rider Suspended';
-      message = `Hi ${firstName}\n\nThis is to inform you that you have been suspended from the carrygo service for violation of our user policy/terms and conditions.\n\nTo inquire into your suspension and possible resolution please contact: 08134890244 (Whatsapp only), email: info @carrygo.me\n\nBest Regards\nCarryGO Team\n`;
+      message = `Hi ${firstName}\n\nThis is to inform you that you have been suspended from the CarryGo service for violation of our user policy/terms and conditions.\n\nTo inquire into your suspension and possible resolution please contact: 08134890244 (Whatsapp only), email: info @carrygo.me\n\nBest Regards\nCarryGo Team\n`;
 
       if(message) emailService.userVerified(email,message,title);
       Object.assign(rider, updateBody);
