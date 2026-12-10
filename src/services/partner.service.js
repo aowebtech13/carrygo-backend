@@ -92,13 +92,12 @@ const register = async (body) => {
 
   let user = await User.findOne({ email });
   if (user && user.userType !== 'dso') {
-    throw new ApiError(httpStatus.CONFLICT, 'This email is already used by another CarryGo account. Use a different email for your partner account.');
+    throw new ApiError(httpStatus.CONFLICT, `${User.takenMessage('email', user)} Use a different email for your partner account.`);
   }
 
   if (!user) {
-    if (await User.isPhoneNumberTaken(body.callPhone)) {
-      throw new ApiError(httpStatus.CONFLICT, 'This phone number is already used by another CarryGo account');
-    }
+    const phoneOwner = await User.findPhoneOwner(body.callPhone);
+    if (phoneOwner) throw new ApiError(httpStatus.CONFLICT, User.takenMessage('phone', phoneOwner));
     user = await User.create({
       ...profile,
       email,

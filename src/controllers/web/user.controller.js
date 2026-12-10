@@ -5,6 +5,7 @@ const pick = require('../../utils/pick');
 const ApiError = require('../../utils/ApiError');
 const catchAsync = require('../../utils/catchAsync');
 const { userService, emailService, cronService } = require('../../services');
+const { User } = require('../../models');
 const { formatData } = require('../../utils/extras');
 
 cronService.startCronJob();
@@ -119,7 +120,7 @@ const toggleUserStatus = catchAsync(async (req, res) => {
 
 const isEmailExist = catchAsync(async (req, res) => {
   const data = await userService.isEmailExist(req.params.email);
-  if(data) throw new ApiError(httpStatus.NOT_FOUND, 'Email already taken');
+  if(data) throw new ApiError(httpStatus.NOT_FOUND, User.takenMessage('email', data));
   res.status(httpStatus.OK).json({
       status: true,
       code: httpStatus.OK,
@@ -130,7 +131,7 @@ const isEmailExist = catchAsync(async (req, res) => {
 
 const isPhoneExist = catchAsync(async (req, res) => {
   const data = await userService.isPhoneExist(req.params.phone);
-  if(data) throw new ApiError(httpStatus.BAD_REQUEST, 'Phone already taken');
+  if(data) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('phone', data));
   res.status(httpStatus.OK).json({
       status: true,
       code: httpStatus.OK,

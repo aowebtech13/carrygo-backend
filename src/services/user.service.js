@@ -17,9 +17,8 @@ const { checkUniqueId } = require('./extras.service');
  * @returns {Promise<User>}
  */
 const createUser = async (userBody) => {
-  if (await User.isEmailTaken(userBody.email)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
-  }
+  const emailOwner = await User.findEmailOwner(userBody.email);
+  if (emailOwner) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('email', emailOwner));
   userBody.userType = 'admin';
   userBody.firstName = userBody.name;
   userBody.lastName = 'Admin';
@@ -30,7 +29,8 @@ const createUser = async (userBody) => {
 };
 
 const addAdmin = async (userBody,file) => {
-  if (await User.isEmailTaken(userBody.email)) throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
+  const emailOwner = await User.findEmailOwner(userBody.email);
+  if (emailOwner) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('email', emailOwner));
   const admin = await User.findById(userBody.adminId)
   
   if (!admin) throw new ApiError(httpStatus.BAD_REQUEST, 'Admin not found');
@@ -204,9 +204,8 @@ const updateUserById = async (userId, updateBody) => {
   if (!user) {
     throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
   }
-  if (updateBody.email && (await User.isEmailTaken(updateBody.email, userId))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
-  }
+  const emailOwner = updateBody.email && (await User.findEmailOwner(updateBody.email));
+  if (emailOwner) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('email', emailOwner));
   Object.assign(user, updateBody);
   await user.save();
   return user;

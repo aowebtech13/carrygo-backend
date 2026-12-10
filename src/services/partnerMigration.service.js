@@ -149,7 +149,7 @@ const preview = async (input) => {
     const user = await User.findOne({ email });
     const members = rows.filter((r) => r.email === email);
     if (user && user.userType !== 'dso') {
-      members.forEach((r) => r.errors.push('This email belongs to a non-partner CarryGo account'));
+      members.forEach((r) => r.errors.push(User.takenMessage('email', user)));
       // eslint-disable-next-line no-continue
       continue;
     }
@@ -159,7 +159,7 @@ const preview = async (input) => {
       else first.warnings.push('Existing DSO: their account will be set up for the partner dashboard');
     } else if (PHONE_RE.test(first.phone)) {
       const phoneOwner = await User.findOne({ phone: { $in: phoneVariants(first.phone) } });
-      if (phoneOwner) members.forEach((r) => r.errors.push('This phone number belongs to another CarryGo account'));
+      if (phoneOwner) members.forEach((r) => r.errors.push(User.takenMessage('phone', phoneOwner)));
     }
   }
 

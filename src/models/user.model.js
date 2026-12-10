@@ -120,26 +120,59 @@ userSchema.plugin(paginate);
  * @param {ObjectId} [excludeUserId] - The id of the user to be excluded
  * @returns {Promise<boolean>}
  */
-userSchema.statics.isEmailTaken = async function (email) {
+// How each account type is named in "already registered as ..." messages.
+// Admin accounts are not named, so public sign-up checks don't reveal staff emails.
+const ROLE_LABELS = { rider: 'a rider', dso: 'a DSO', admin: 'a staff account', 'sub-admin': 'a staff account' };
+const roleLabel = (userType) => ROLE_LABELS[userType] || 'a CarryGo user';
+
+const normalisePhone = (phone) => (phone.startsWith('0') ? `+234${phone.slice(1)}` : phone);
+
+/**
+ * Find the account that already uses this email, clearing out abandoned
+ * (incomplete or deleted) sign-ups so the email can be reused.
+ * @param {string} email
+ * @returns {Promise<User|null>}
+ */
+userSchema.statics.findEmailOwner = async function (email) {
   const user = await this.findOne({ email });
-  if(user && (user.status === 'incomplete' || user.status === 'deleted')) {
-    await this.deleteMany({email})
-    return false;
+  if (user && (user.status === 'incomplete' || user.status === 'deleted')) {
+    await this.deleteMany({ email });
+    return null;
   }
-  return !!user;
+  return user;
+};
+
+/**
+ * Find the account that already uses this phone number (same clean-up as above).
+ * @param {string} phone
+ * @returns {Promise<User|null>}
+ */
+userSchema.statics.findPhoneOwner = async function (phone) {
+  const normalised = normalisePhone(phone);
+  const user = await this.findOne({ phone: normalised });
+  if (user && (user.status === 'incomplete' || user.status === 'deleted')) {
+    await this.deleteMany({ phone: normalised });
+    return null;
+  }
+  return user;
+};
+
+userSchema.statics.isEmailTaken = async function (email) {
+  return !!(await this.findEmailOwner(email));
 };
 
 userSchema.statics.isPhoneNumberTaken = async function (phone) {
-  // eslint-disable-next-line no-param-reassign
-  phone = phone.startsWith('0')
-   ? `+234${phone.slice(1)}` 
-   : phone;
-  const user = await this.findOne({ phone });
-  if(user && (user.status === 'incomplete' || user.status === 'deleted')) {
-    await this.deleteMany({phone})
-    return false;
-  }
-  return !!user;
+  return !!(await this.findPhoneOwner(phone));
+};
+
+/**
+ * "This email is already registered as a DSO."
+ * @param {'email'|'phone'} field
+ * @param {User} owner
+ */
+userSchema.statics.takenMessage = function (field, owner) {
+  const what = field === 'email' ? 'This email is' : 'This phone number is';
+  return `${what} already registered as ${roleLabel(owner && owner.userType)}.`;
 };
 
 /**

@@ -20,8 +20,10 @@ const { checkUniqueId } = require("./extras.service");
  * @returns {String}
  */
 const createDSO = async (body) => {
-    if (await User.isEmailTaken(body.email)) throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
-    if (await User.isPhoneNumberTaken(body.phone)) throw new ApiError(httpStatus.BAD_REQUEST, 'Number already exists');
+    const emailOwner = await User.findEmailOwner(body.email);
+    if (emailOwner) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('email', emailOwner));
+    const phoneOwner = await User.findPhoneOwner(body.phone);
+    if (phoneOwner) throw new ApiError(httpStatus.BAD_REQUEST, User.takenMessage('phone', phoneOwner));
     
     const uniqueId = await checkUniqueId(ID.generate(new Date().toJSON()));
     body.uniqueId = uniqueId

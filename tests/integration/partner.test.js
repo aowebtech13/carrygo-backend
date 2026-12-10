@@ -399,6 +399,22 @@ describe('website sign-up flow (email proof, then details with a password)', () 
     })).rejects.toMatchObject({ statusCode: 401 });
   });
 
+  test('a taken email or phone says which kind of account has it', async () => {
+    const { User } = require('../../src/models'); // eslint-disable-line global-require
+    await User.create({ email: 'rider@example.com', phone: '+2348035559999', userType: 'rider', status: 'active' });
+    await User.create({ email: 'boss@example.com', userType: 'admin', status: 'active' });
+    const details = {
+      firstName: 'X', lastName: 'Y', gender: 'male', businessName: 'Z', businessAddress: 'A', areaOfOperation: 'island', otp: '123456',
+    };
+    await expect(partnerService.register({ ...details, email: 'rider@example.com', whatsappPhone: '08035550002', callPhone: '08035550002' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('This email is already registered as a rider.') });
+    await expect(partnerService.register({ ...details, email: 'new@example.com', whatsappPhone: '08035559999', callPhone: '08035559999' }))
+      .rejects.toMatchObject({ statusCode: 409, message: 'This phone number is already registered as a rider.' });
+    await expect(partnerService.register({ ...details, email: 'boss@example.com', whatsappPhone: '08035550003', callPhone: '08035550003' }))
+      .rejects.toMatchObject({ message: expect.stringContaining('registered as a staff account.') });
+    expect(User.takenMessage('email', { userType: 'dso' })).toBe('This email is already registered as a DSO.');
+  });
+
   test('registration payments return to step 5 of the website flow', async () => {
     const { partnerId } = await registerPartner();
     await paymentService.initialize(partnerId, { purpose: 'registration', assetType: 'motorcycle', quantity: 1 });
