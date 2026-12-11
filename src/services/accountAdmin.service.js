@@ -100,32 +100,32 @@ const deleteAccount = async (userId, actor, reason) => {
   if (user.status === 'deleted' && user.deletedAt) throw new ApiError(httpStatus.BAD_REQUEST, 'This account is already deleted');
   await assertCanDelete(actor, user);
 
-  user.deletedEmail = user.email;
-  user.deletedPhone = user.phone;
-  user.deletedAt = new Date();
-  user.deletedBy = actor.id;
-  user.deleteReason = clean(reason).slice(0, 500) || undefined;
-  user.status = 'deleted';
-  user.online = false;
-  user.email = `deleted.${user.id}@deleted.carrygo.invalid`;
-  user.phone = undefined;
-  await user.save();
+  // Direct updates, not save(): older records often break today's schema rules
+  // (short passwords, odd DSO fields) and save() would refuse the whole document.
+  const deleteReason = clean(reason).slice(0, 500);
+  const set = {
+    deletedEmail: user.email,
+    deletedPhone: user.phone,
+    deletedAt: new Date(),
+    deletedBy: actor.id,
+    status: 'deleted',
+    online: false,
+    email: `deleted.${user.id}@deleted.carrygo.invalid`,
+  };
+  if (deleteReason) set.deleteReason = deleteReason;
+  await User.collection.updateOne({ _id: user._id }, { $set: set, $unset: { phone: '' } });
 
   await Token.deleteMany({ user: user.id });
 
   if (user.userType === 'dso') {
-    const dso = await DSO.findOne({ userId: user.id });
-    if (dso && dso.registrationStatus) {
-      dso.partnerStatus = 'removed';
-      await dso.save();
-    }
+    await DSO.collection.updateOne({ userId: user.id, registrationStatus: { $nin: [null, ''] } }, { $set: { partnerStatus: 'removed' } });
     await common.audit({
       actorId: actor.id, actorType: 'admin', action: 'account.deleted', targetType: 'partner', targetId: user.id, partnerId: user.id,
-      meta: { reason: user.deleteReason },
+      meta: { reason: deleteReason },
     });
   }
 
-  return summary(user);
+  return summary(await User.findById(user.id));
 };
 
 module.exports = { lookup, deleteAccount, phoneVariants };
