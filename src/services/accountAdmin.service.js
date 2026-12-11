@@ -6,7 +6,7 @@
  * keep pointing at it, but the account is closed and its email and phone are
  * released so they can be used to sign up again:
  *   - status becomes 'deleted' and every session is signed out
- *   - email becomes deleted.<id>@deleted.carrygo.invalid and phone is cleared,
+ *   - email and phone are replaced with placeholders unique to the account,
  *     so no app can sign in with them; the originals are kept in deletedEmail
  *     and deletedPhone for the record
  *   - a DSO's partnership is marked removed
@@ -16,6 +16,7 @@ const httpStatus = require('http-status');
 const { User, Token, DSO, SubAdmin } = require('../models');
 const ApiError = require('../utils/ApiError');
 const common = require('./partnerCommon.service');
+const logger = require('../config/logger');
 
 const STAFF = ['admin', 'sub-admin'];
 const MAX_LOOKUP = 50;
@@ -42,10 +43,10 @@ const phoneVariants = (v) => {
 };
 
 const summary = (user) => ({
-  id: user.id,
+  id: String(user._id),
   name: [user.firstName, user.lastName].filter(Boolean).join(' '),
-  email: user.status === 'deleted' ? user.deletedEmail || user.email : user.email,
-  phone: user.status === 'deleted' ? user.deletedPhone || user.phone : user.phone,
+  email: user.deletedAt ? user.deletedEmail || '' : user.email,
+  phone: user.deletedAt ? user.deletedPhone || '' : user.phone,
   userType: user.userType || 'user',
   status: user.status,
   createdAt: user.createdAt,
@@ -100,32 +101,41 @@ const deleteAccount = async (userId, actor, reason) => {
   if (user.status === 'deleted' && user.deletedAt) throw new ApiError(httpStatus.BAD_REQUEST, 'This account is already deleted');
   await assertCanDelete(actor, user);
 
-  // Direct updates, not save(): older records often break today's schema rules
-  // (short passwords, odd DSO fields) and save() would refuse the whole document.
   const deleteReason = clean(reason).slice(0, 500);
-  const set = {
-    deletedEmail: user.email,
-    deletedPhone: user.phone,
-    deletedAt: new Date(),
-    deletedBy: actor.id,
-    status: 'deleted',
-    online: false,
-    email: `deleted.${user.id}@deleted.carrygo.invalid`,
-  };
-  if (deleteReason) set.deleteReason = deleteReason;
-  await User.collection.updateOne({ _id: user._id }, { $set: set, $unset: { phone: '' } });
+  try {
+    // Direct updates, not save(): older records often break today's schema rules
+    // (short passwords, odd DSO fields) and save() would refuse the whole document.
+    // Email and phone get placeholders unique to this account rather than being
+    // cleared, so a unique index on either can never clash with another record.
+    const set = {
+      deletedEmail: user.email,
+      deletedPhone: user.phone,
+      deletedAt: new Date(),
+      deletedBy: actor.id,
+      status: 'deleted',
+      online: false,
+      email: `deleted.${user.id}@deleted.carrygo.invalid`,
+      phone: `deleted-${user.id}`,
+    };
+    if (deleteReason) set.deleteReason = deleteReason;
+    await User.collection.updateOne({ _id: user._id }, { $set: set });
 
-  await Token.deleteMany({ user: user.id });
+    await Token.deleteMany({ user: user._id });
 
-  if (user.userType === 'dso') {
-    await DSO.collection.updateOne({ userId: user.id, registrationStatus: { $nin: [null, ''] } }, { $set: { partnerStatus: 'removed' } });
-    await common.audit({
-      actorId: actor.id, actorType: 'admin', action: 'account.deleted', targetType: 'partner', targetId: user.id, partnerId: user.id,
-      meta: { reason: deleteReason },
-    });
+    if (user.userType === 'dso') {
+      await DSO.collection.updateOne({ userId: user.id, registrationStatus: { $nin: [null, ''] } }, { $set: { partnerStatus: 'removed' } });
+      await common.audit({
+        actorId: actor.id, actorType: 'admin', action: 'account.deleted', targetType: 'partner', targetId: user.id, partnerId: user.id,
+        meta: { reason: deleteReason },
+      });
+    }
+
+    return summary(await User.collection.findOne({ _id: user._id }));
+  } catch (error) {
+    // Unexpected failures would otherwise reach the admin as a bare "Internal Server Error".
+    logger.error(`[account-delete] ${user.id}: ${error.stack || error.message}`);
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, `Couldn't delete this account (${error.codeName || error.name || 'error'}: ${error.message})`);
   }
-
-  return summary(await User.findById(user.id));
 };
 
 module.exports = { lookup, deleteAccount, phoneVariants };

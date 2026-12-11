@@ -88,3 +88,24 @@ test('an old record without a phone or with odd fields still shows up and delete
   const saved = await User.collection.findOne({ _id: insertedId });
   expect(saved).toMatchObject({ status: 'deleted', deletedEmail: 'legacy@example.com', password: '123' });
 });
+
+test('works when the database enforces unique phone numbers', async () => {
+  await User.collection.createIndex({ phone: 1 }, { unique: true });
+  try {
+    const a = await User.create({ email: 'a@example.com', phone: '+2348000000001', status: 'active' });
+    const b = await User.create({ email: 'b@example.com', phone: '+2348000000002', status: 'active' });
+    const responses = await Promise.all([a, b].map((u) => request(app).post(`/v1/web/admin-accounts/${u.id}/delete`).set(headers).send({})));
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(responses[0].body.data.account).toMatchObject({ phone: '+2348000000001', email: 'a@example.com', status: 'deleted' });
+  } finally {
+    await User.collection.dropIndex('phone_1');
+  }
+});
+
+test('an unexpected failure explains itself instead of a bare server error', async () => {
+  const u = await User.create({ email: 'x@example.com', status: 'active' });
+  jest.spyOn(User.collection, 'updateOne').mockRejectedValueOnce(Object.assign(new Error('boom'), { codeName: 'DuplicateKey' }));
+  const res = await request(app).post(`/v1/web/admin-accounts/${u.id}/delete`).set(headers).send({});
+  expect(res.status).toBe(500);
+  expect(res.body.message).toBe("Couldn't delete this account (DuplicateKey: boom)");
+});

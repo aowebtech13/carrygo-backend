@@ -61,7 +61,7 @@ describe('deleting an account', () => {
     const saved = await User.findById(rider.id);
     expect(saved).toMatchObject({ status: 'deleted', deletedEmail: 'rider@example.com', deletedPhone: '+2348112187545', deleteReason: 'Asked to be removed' });
     expect(saved.email).not.toBe('rider@example.com');
-    expect(saved.phone).toBeUndefined();
+    expect(saved.phone).toBe(`deleted-${rider.id}`);
     expect(await Token.countDocuments({ user: rider.id })).toBe(0);
     expect(await verifyJwt(rider.id)).toBe(false);
 
