@@ -104,6 +104,12 @@ const userSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Set when an admin deletes the account (see accountAdmin.service.js)
+    deletedEmail: { type: String, trim: true, lowercase: true },
+    deletedPhone: { type: String, trim: true },
+    deletedAt: { type: Date },
+    deletedBy: { type: String },
+    deleteReason: { type: String, trim: true },
   },
   {
     timestamps: true,

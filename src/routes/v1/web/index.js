@@ -14,6 +14,7 @@ const shopRoute = require('./shop.route');
 const offerRoute = require('./offer.route');
 const partnerRoute = require('./partner.route');
 const partnerAdminRoute = require('./partnerAdmin.route');
+const accountAdminRoute = require('./accountAdmin.route');
 const partnerController = require('../../../controllers/web/partner.controller');
 
 const router = express.Router();
@@ -81,6 +82,10 @@ const defaultRoutes = [
   {
     path: '/partner-admin',
     route: partnerAdminRoute,
+  },
+  {
+    path: '/admin-accounts',
+    route: accountAdminRoute,
   },
 ];
 
