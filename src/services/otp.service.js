@@ -18,6 +18,14 @@ const { OTP }  = require('../models');
 const { getRndInteger, isExpired } = require('../utils/extras');
 
 /**
+ * SMS (phone) OTP is switched off unless SMS_OTP_ENABLED=true. While it's off,
+ * no codes are texted and phone numbers are accepted without a code. Email
+ * OTP is not affected.
+ */
+const smsOtpEnabled = () => String(process.env.SMS_OTP_ENABLED).toLowerCase() === 'true';
+const isEmail = (recipient) => String(recipient || '').includes('@');
+
+/**
  * Send OTP
  * @param {String} recipient
  * @returns {object}
@@ -40,7 +48,8 @@ const sendOtp = async(recipient) => {
         //          .create({to: recipient, channel: 'sms'})
         //          .then(verification => console.log(verification.sid))
 
-    
+    if (!smsOtpEnabled()) return 'sms_otp_disabled';
+
     const otp = await generateOtp(recipient)
     const sent = await sendSmsWithKudi(
         recipient,
@@ -75,6 +84,8 @@ const sendSmsWithKudi = async(recipient, message) =>{
 }
 
 const verifyOtp = async (mobileNumber,otp) => {
+    if (!smsOtpEnabled() && !isEmail(mobileNumber)) return true;
+
     // compare saved otp/mobile number with the incoming one
     const savedOtp = await getUnusedOTP(mobileNumber);
     
@@ -129,4 +140,5 @@ module.exports = {
     sendSmsWithKudi,
     verifyOtp,
     generateOtp,
+    smsOtpEnabled,
 };

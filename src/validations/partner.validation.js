@@ -210,7 +210,7 @@ const createDelivery = {
   params: bikeCode,
   body: Joi.object().keys({
     phone: phone.required(),
-    otp: otpCode.required(),
+    otp: otpCode.allow(''), // not needed while SMS OTP is switched off
     name: Joi.string().trim().max(80).allow(''),
     pickup: Joi.string().trim().min(3).max(300).required(),
     dropoff: Joi.string().trim().min(3).max(300).required(),
